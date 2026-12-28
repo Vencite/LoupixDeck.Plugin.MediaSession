@@ -29,28 +29,6 @@ internal sealed class TransportCommand(MediaSessionService service, TransportAct
     public Task Execute(CommandContext ctx) => service.SkipAsync(next: action == TransportAction.Next);
 }
 
-internal sealed class PlayPauseCommand(MediaSessionService service) : IDisplayImageCommand
-{
-    public ButtonTargets SupportedTargets => ButtonTargets.TouchButton | ButtonTargets.SimpleButton;
-    public CommandDescriptor Descriptor { get; } = new()
-    {
-        CommandName = "MediaSession.PlayPause", DisplayName = "Play / Pause", Group = "Media Session",
-        Icon = "\U000F040C", ButtonLayout = new() { Mode = ButtonLayoutMode.None }
-    };
-    public Task Execute(CommandContext ctx) => service.PlayPauseAsync();
-    public TimeSpan UpdateInterval => TimeSpan.FromSeconds(5);
-    public bool RenderImage(CommandContext ctx, IRenderCanvas canvas)
-    {
-        var snapshot = service.Snapshot;
-        canvas.Clear(PluginColor.Transparent);
-        int size = Math.Min(canvas.Width, canvas.Height) * 2 / 3;
-        canvas.DrawSymbol(snapshot.Playback == MediaPlaybackState.Playing ? "pause" : "play",
-            (canvas.Width - size) / 2, (canvas.Height - size) / 2, size, size,
-            snapshot.HasActiveMedia ? PluginColor.White : new PluginColor(120, 120, 120));
-        return true;
-    }
-}
-
 internal sealed class SeekCommand(MediaSessionService service) : IAdjustmentCommand
 {
     public ButtonTargets SupportedTargets => ButtonTargets.RotaryEncoder;

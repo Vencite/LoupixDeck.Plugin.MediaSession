@@ -57,6 +57,12 @@ Assert(second.Session == changed && second.Playback == MediaPlaybackState.Paused
 
 var renderSnapshot = MediaSnapshot.FromProperties("app", string.Concat(Enumerable.Repeat("🙂", 40)), null, null,
     MediaPlaybackState.Paused, [1, 2, 3], [0xff112233], 1, 1);
+var playButton = new PlayPauseCommand(() => renderSnapshot, () => Task.CompletedTask);
+var playCanvas = new RecordingCanvas(90, 90);
+playButton.RenderImage(new CommandContext { Parameters = [], Host = null!, Target = ButtonTargets.TouchButton }, playCanvas);
+Assert(playCanvas.IconSize == 60, "Existing play buttons retain their size.");
+playButton.RenderImage(new CommandContext { Parameters = ["""{"iconSize":50}"""], Host = null!, Target = ButtonTargets.TouchButton }, playCanvas);
+Assert(playCanvas.IconSize == 30, "Play button scales to half size.");
 bool toggled = false;
 var renderCommand = new NowPlayingCommand(() => renderSnapshot, () =>
 {
@@ -255,6 +261,7 @@ sealed class RecordingCanvas(int width, int height) : IRenderCanvas
     public PluginColor? ClearColor { get; private set; }
     public void Clear(PluginColor color) { _cleared = true; ClearColor = color; }
     public int Progress { get; private set; }
+    public int IconSize { get; private set; }
     public bool Pause { get; private set; }
     public void FillRectangle(int x, int y, int width, int height, PluginColor color)
     {
@@ -278,7 +285,7 @@ sealed class RecordingCanvas(int width, int height) : IRenderCanvas
         PluginColor outlineColor = default) => Text.Add((text, x, y, width, height, fontSize));
     public float MeasureText(string text, float fontSize, bool bold = false, bool italic = false) =>
         StringInfo.ParseCombiningCharacters(text).Length * fontSize;
-    public void DrawSymbol(string symbolId, int x, int y, int width, int height, PluginColor tint) { Pause = symbolId == "pause"; }
+    public void DrawSymbol(string symbolId, int x, int y, int width, int height, PluginColor tint) { IconSize = width; Pause = symbolId == "pause"; }
     public void DrawSymbol(string symbolId, int x, int y, int width, int height, SymbolStyle style) { }
     public void DrawImage(byte[] imageBytes, int x, int y, int width, int height) { }
     public void DrawImage(byte[] imageBytes, int x, int y, int width, int height, byte opacity, PluginColor tint = default) { }

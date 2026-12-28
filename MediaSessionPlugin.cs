@@ -21,7 +21,7 @@ public sealed class MediaSessionPlugin : LoupixPlugin, IPluginSettingsPage
     public override IEnumerable<IPluginCommand> GetCommands() =>
     [
         new NowPlayingCommand(() => _service.Snapshot, _service.PlayPauseAsync),
-        new PlayPauseCommand(_service),
+        new PlayPauseCommand(() => _service.Snapshot, _service.PlayPauseAsync),
         new SeekCommand(_service),
         new TransportCommand(_service, TransportAction.Next),
         new TransportCommand(_service, TransportAction.Previous)

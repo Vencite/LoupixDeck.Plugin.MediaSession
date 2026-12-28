@@ -43,7 +43,7 @@ For local builds and dev deployment, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 Add **Now Playing** to a touch button. Press it to toggle playback for the selected Windows media session. The optional **Next** and **Previous** commands skip tracks.
 
-Use **Play / Pause** for a separate button with a live icon. Assign **Seek** to a dial to move five seconds per step or press the dial to play or pause. Seeking requires a Windows media source that allows position changes.
+Use **Play / Pause** for a separate button with a live icon. The **Icon size** slider scales it from 50% to 100% of its original size. Assign **Seek** to a dial to move five seconds per step or press the dial to play or pause. Seeking requires a Windows media source that allows position changes.
 
 In plugin settings, **List sources** shows the Windows app IDs. Enter one in **Source app ID** and save to control only that app. Clear it to return to automatic selection. Sessions from different tabs can share an app ID.
 
