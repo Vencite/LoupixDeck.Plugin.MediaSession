@@ -70,6 +70,8 @@ Now Playing has these parameters in this order:
 12. `ArtistSize` - artist size from 8 to 20. The default 0 follows the title size.
 13. `TimeSize` - playback time size from 8 to 18, default 10.
 
+14. `Position` - enable **Advanced** to shift artwork, title, artist and time independently. Play / Pause offers the same option for its icon. Offsets range from -90 to 90 pixels. Positive X moves right and positive Y moves down. Content beyond the key is clipped.
+
 Text shrinks when needed to fit the available space. For Next and Previous, edit the native Text layer.
 
 Scrolling holds the first frame briefly before each loop. New Now Playing buttons start without extra host layers. Existing buttons retain their layers, which you can hide in the editor.

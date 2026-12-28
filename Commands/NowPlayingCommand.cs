@@ -5,7 +5,7 @@ namespace LoupixDeck.Plugin.MediaSession.Commands;
 
 internal enum NowPlayingLayout { ArtworkAndText, TextOnly, ArtworkOnly, FullBleed, Compact }
 
-internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Task> playPause) : IDisplayImageCommand, IAnimatedDisplayCommand
+internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Task> playPause) : IDisplayImageCommand, IAnimatedDisplayCommand, IParameterFormCommand
 {
     private const long TouchFeedbackHoldMilliseconds = 250;
     private readonly object _frameSync = new();
@@ -26,7 +26,8 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         new("ScrollSpeed", typeof(int)) { DefaultValue = "24" },
         new("TextSize", typeof(int)) { DefaultValue = "13" },
         new("ArtistSize", typeof(int)) { DefaultValue = "0" },
-        new("TimeSize", typeof(int)) { DefaultValue = "10" }
+        new("TimeSize", typeof(int)) { DefaultValue = "10" },
+        new("Position", typeof(string)) { IsForm = true, DefaultValue = "{}" }
     ];
 
     public TimeSpan UpdateInterval => TimeSpan.FromMilliseconds(250);
@@ -38,10 +39,15 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         Group = "Media Session",
         Icon = "\U000F040C",
         Description = "Show the current system media session; press to play or pause.",
-        ParameterTemplate = "({ShowArtwork}, {ShowTitle}, {ShowArtist}, {Layout}, {ScrollTitle}, {ScrollArtist}, {ShowProgress}, {ShowTime}, {ShowPause}, {ScrollSpeed}, {TextSize}, {ArtistSize}, {TimeSize})",
+        ParameterTemplate = "({ShowArtwork}, {ShowTitle}, {ShowArtist}, {Layout}, {ScrollTitle}, {ScrollArtist}, {ShowProgress}, {ShowTime}, {ShowPause}, {ScrollSpeed}, {TextSize}, {ArtistSize}, {TimeSize}, {Position})",
         ButtonLayout = new() { Mode = ButtonLayoutMode.None },
         Parameters = Parameters
     };
+
+    public Task<ParameterForm?> GetForm(ParameterFormRequest request) => Task.FromResult<ParameterForm?>(new()
+    {
+        Fields = ButtonOffset.Fields(request, "Artwork", "Title", "Artist", "Time").ToArray()
+    });
 
     public Task Execute(CommandContext ctx)
     {
@@ -97,14 +103,18 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         int artistOffset = Offset(artist, ReadBool(ctx, 5, false), artistSize, false);
         int progress = bar ? (int)Math.Clamp(canvas.Width * (snapshot.Position / snapshot.Duration), 0, canvas.Width) : -1;
         string? time = clock ? $"{Clock(snapshot.Position)} / {Clock(snapshot.Duration)}" : null;
+        string position = Read(ctx, 13, "{}");
         var frame = new RenderFrame(layout, canvas.Width, canvas.Height, artwork ? snapshot.ArtworkPixels : null,
-            title, artist, size, artistSize, timeSize, titleOffset, artistOffset, progress, time, paused);
+            title, artist, size, artistSize, timeSize, titleOffset, artistOffset, progress, time, paused, position);
         if (!force && IsUnchanged(ctx, frame)) return false;
 
+        var values = ParameterFormValues.Parse(position);
+        var image = ButtonOffset.Read(values, "artwork");
+        var timer = ButtonOffset.Read(values, "time");
         canvas.Clear(PluginColor.Transparent);
         if (artwork)
         {
-            DrawArtwork(canvas, snapshot, 0, 0, canvas.Width, height, crop: cover);
+            DrawArtwork(canvas, snapshot, image.X, image.Y, canvas.Width, height, crop: cover);
             if (layout == NowPlayingLayout.FullBleed && lines > 0)
             {
                 top = Math.Max(top, bottom - Math.Max(size, artistSize) * 3);
@@ -113,10 +123,10 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         }
 
         int lineHeight = Math.Max(1, (bottom - top - 3) / Math.Max(1, lines));
-        if (title is not null) DrawLine(title, titleOffset, size, true);
-        if (artist is not null) DrawLine(artist, artistOffset, artistSize, false);
+        if (title is not null) DrawLine(title, titleOffset, size, true, ButtonOffset.Read(values, "title"));
+        if (artist is not null) DrawLine(artist, artistOffset, artistSize, false, ButtonOffset.Read(values, "artist"));
         if (time is not null)
-            canvas.DrawText(time, 0, bottom, canvas.Width, timeHeight, PluginColor.White,
+            canvas.DrawText(time, timer.X, bottom + timer.Y, canvas.Width, timeHeight, PluginColor.White,
                 Math.Min(timeSize, timeSize * canvas.Width / Math.Max(1, canvas.MeasureText(time, timeSize))), outlined: true);
         if (bar)
         {
@@ -141,19 +151,19 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
             return (int)(Math.Max(0, seconds - 0.75) * speed);
         }
 
-        void DrawLine(string value, int offset, int font, bool bold)
+        void DrawLine(string value, int offset, int font, bool bold, ButtonOffset shift)
         {
             if (offset < 0)
             {
                 if (canvas.MeasureText(value, font, bold) > width) value = Fit(value, canvas, width, font, bold);
-                canvas.DrawText(value, 12, top, width, lineHeight, PluginColor.White, font,
+                canvas.DrawText(value, 12 + shift.X, top + shift.Y, width, lineHeight, PluginColor.White, font,
                     TextHAlign.Center, TextVAlign.Middle, bold);
             }
             else
             {
                 int length = (int)Math.Ceiling(canvas.MeasureText(value, font, bold));
-                for (int x = 12 - offset; x < canvas.Width; x += length + 18)
-                    canvas.DrawText(value, x, top, length + 2, lineHeight, PluginColor.White, font,
+                for (int x = 12 + shift.X - offset; x < canvas.Width; x += length + 18)
+                    canvas.DrawText(value, x, top + shift.Y, length + 2, lineHeight, PluginColor.White, font,
                         TextHAlign.Left, TextVAlign.Middle, bold);
             }
             top += lineHeight;
@@ -246,6 +256,6 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
 
     private sealed record RenderFrame(NowPlayingLayout Layout, int CanvasWidth, int CanvasHeight,
         uint[]? ArtworkPixels, string? Title, string? Artist, int Size, int ArtistSize, int TimeSize, int TitleOffset, int ArtistOffset,
-        int Progress, string? Time, bool Paused);
+        int Progress, string? Time, bool Paused, string Position);
 
 }

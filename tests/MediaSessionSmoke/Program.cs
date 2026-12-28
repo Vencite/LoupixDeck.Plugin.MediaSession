@@ -96,7 +96,7 @@ Assert(HasValidSurrogates(titleDraw), "Long Unicode titles are shortened on text
 var nowPlaying = new NowPlayingCommand(() => renderSnapshot, () => Task.CompletedTask);
 Assert(nowPlaying.Descriptor.CommandName == "MediaSession.NowPlaying" &&
        nowPlaying.Descriptor.Parameters.Select(parameter => parameter.Name).SequenceEqual(
-           ["ShowArtwork", "ShowTitle", "ShowArtist", "Layout", "ScrollTitle", "ScrollArtist", "ShowProgress", "ShowTime", "ShowPause", "ScrollSpeed", "TextSize", "ArtistSize", "TimeSize"]),
+           ["ShowArtwork", "ShowTitle", "ShowArtist", "Layout", "ScrollTitle", "ScrollArtist", "ShowProgress", "ShowTime", "ShowPause", "ScrollSpeed", "TextSize", "ArtistSize", "TimeSize", "Position"]),
     "Now Playing keeps its command ID and declares stable parameter ordering.");
 Assert(nowPlaying.Descriptor.Parameters[3].ParameterType.IsEnum &&
        Enum.GetNames(nowPlaying.Descriptor.Parameters[3].ParameterType).SequenceEqual(
@@ -134,6 +134,21 @@ var resized = new RecordingCanvas(180, 90);
 animated.RenderImage(new CommandContext { Host = null!, Target = ButtonTargets.TouchButton,
     Parameters = ["false", "true", "true", "TextOnly", "false", "false", "false", "true", "false", "24", "12", "16", "14"] }, resized);
 Assert(resized.Text.Select(t => t.FontSize).SequenceEqual([12f, 16f, 14f]), "Independent title, artist and clock sizes.");
+var placement = await animated.GetForm(new ParameterFormRequest
+{
+    ParameterName = "Position", Parameters = [], Values = new Dictionary<string, string> { ["positioning"] = "true" }
+});
+Assert(placement!.Fields.Count == 9 && placement.Fields.Skip(1).All(f => f.Minimum == -90 && f.Maximum == 90),
+    "Advanced mode provides four pairs of sliders.");
+var original = new RecordingCanvas(90, 90);
+var shifted = new RecordingCanvas(90, 90);
+CommandContext Positioned(string json) => new() { Host = null!, Target = ButtonTargets.TouchButton, ButtonKey = "position",
+    Parameters = ["true", "true", "true", "ArtworkAndText", "false", "false", "false", "true", "false", "24", "13", "0", "10", json] };
+animated.RenderImage(Positioned("{}"), original);
+animated.RenderImage(Positioned("""{"positioning":true,"titleX":4,"artistY":-2,"timeX":-3,"artworkY":5}"""), shifted);
+Assert(shifted.TranslateY == original.TranslateY + 5 && shifted.Text[0].X == original.Text[0].X + 4 &&
+    shifted.Text[1].Y == original.Text[1].Y - 2 && shifted.Text[2].X == original.Text[2].X - 3,
+    "Position edits invalidate the frame and move only the selected content.");
 track = track with { Duration = TimeSpan.Zero };
 var live = new RecordingCanvas(90, 90);
 animated.RenderImage(scrolling, live);

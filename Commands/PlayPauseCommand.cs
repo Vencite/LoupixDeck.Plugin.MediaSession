@@ -16,7 +16,8 @@ internal sealed class PlayPauseCommand(Func<MediaSnapshot> snapshotProvider, Fun
     public Task<ParameterForm?> GetForm(ParameterFormRequest request) => Task.FromResult<ParameterForm?>(new()
     {
         Fields = [new() { Name = "iconSize", Label = "Icon size", Kind = FormFieldKind.Slider,
-            Minimum = 50, Maximum = 100, Step = 1, Value = request.Values.GetValueOrDefault("iconSize", "100") }]
+            Minimum = 50, Maximum = 100, Step = 1, Value = request.Values.GetValueOrDefault("iconSize", "100") },
+            ..ButtonOffset.Fields(request, "Icon")]
     });
 
     public Task Execute(CommandContext ctx) => playPause();
@@ -29,8 +30,9 @@ internal sealed class PlayPauseCommand(Func<MediaSnapshot> snapshotProvider, Fun
         var options = ParameterFormValues.Parse(ctx.Parameters.FirstOrDefault());
         if (int.TryParse(options.GetValueOrDefault("iconSize"), out int percent) && percent is >= 50 and <= 100)
             size = (size * percent + 50) / 100;
+        var offset = ButtonOffset.Read(options, "icon");
         canvas.DrawSymbol(snapshot.Playback == MediaPlaybackState.Playing ? "pause" : "play",
-            (canvas.Width - size) / 2, (canvas.Height - size) / 2, size, size,
+            (canvas.Width - size) / 2 + offset.X, (canvas.Height - size) / 2 + offset.Y, size, size,
             snapshot.HasActiveMedia ? PluginColor.White : new PluginColor(120, 120, 120));
         return true;
     }
