@@ -7,6 +7,7 @@ Show the current Windows media session on a [LoupixDeck](https://github.com/Radi
 - Show artwork, title and artist from the selected Windows media session.
 - Choose between five layouts with optional playback time, progress and pause indicator.
 - Scroll long titles and artists in a continuous loop when enabled.
+- Change tracks or seek with a dial, with live time on the side strip.
 - Assign Next and Previous commands separately if wanted.
 
 ## Screenshots
@@ -45,6 +46,10 @@ Add **Now Playing** to a touch button. Press it to toggle playback for the selec
 
 Use **Play / Pause** for a separate button with a live icon. The **Icon size** slider scales it from 50% to 100% of its original size. Assign **Seek** to a dial to move five seconds per step or press the dial to play or pause. Seeking requires a Windows media source that allows position changes.
 
+The **Tracks** dial preset changes the track when you turn the dial and plays or pauses when you press it. One quick spin changes one track. Both Seek and Tracks show progress and time on the side strip. If the source doesn't report the track length, the arc stays empty.
+
+To also get an icon that follows playback, open the dial settings, add **Track dial** as the strip tap command and set **Look** to **Strip tap button**. Its options set the color or take it from the artwork. Tapping the strip plays or pauses.
+
 In plugin settings, **List sources** shows the Windows app IDs. Enter one in **Source app ID** and save to control only that app. Clear it to return to automatic selection. Sessions from different tabs can share an app ID.
 
 ## Button customization
@@ -64,7 +69,7 @@ Now Playing has these parameters in this order:
 6. `ScrollArtist` - scroll a long artist instead of shortening it (default `false`).
 7. `ShowProgress` - show a progress bar when duration is known.
 8. `ShowTime` - show elapsed and total time when available.
-9. `ShowPause` - show a badge while paused.
+9. `ShowPause` - show a play badge while paused.
 10. `ScrollSpeed` - 5 to 80 pixels per second, default 24.
 11. `TextSize` - title size from 8 to 20, default 13.
 12. `ArtistSize` - artist size from 8 to 20. The default 0 follows the title size.

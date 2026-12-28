@@ -8,6 +8,9 @@
   <ItemGroup>
     <PackageReference Include="LoupixDeck.PluginSdk" Version="1.39.0" />
     <Compile Include="../../MediaSessionState.cs" Link="MediaSessionState.cs" />
+    <Compile Include="../../PlaybackClock.cs" Link="PlaybackClock.cs" />
+    <Compile Include="../../ArtworkColor.cs" Link="ArtworkColor.cs" />
+    <Compile Include="../../Commands/DialCommands.cs" Link="DialCommands.cs" />
     <Compile Include="../../Commands/PlayPauseCommand.cs" Link="PlayPauseCommand.cs" />
     <Compile Include="../../Commands/ButtonOffset.cs" Link="ButtonOffset.cs" />
     <Compile Include="../../Commands/NowPlayingCommand.cs" Link="NowPlayingCommand.cs" />

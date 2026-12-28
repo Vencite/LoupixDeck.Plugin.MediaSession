@@ -4,6 +4,7 @@ using Windows.Media.Control;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 using LoupixDeck.PluginSdk;
+using LoupixDeck.Plugin.MediaSession.Commands;
 
 namespace LoupixDeck.Plugin.MediaSession.Windows;
 
@@ -18,6 +19,9 @@ internal sealed class MediaSessionService : IDisposable
     private IPluginHost? _host;
     private GlobalSystemMediaTransportControlsSession? _selected;
     private MediaSnapshot _snapshot = MediaSnapshot.Empty;
+    private readonly PlaybackClock _clock = new();
+    private readonly ExpectedPlayback _expected = new();
+    private object _dialKey = MediaSnapshot.Empty.DialKey;
     private int _disposed;
     private int _refreshRunning;
     private int _refreshPending;
@@ -63,23 +67,79 @@ internal sealed class MediaSessionService : IDisposable
         MediaPropertiesChangedEventArgs args) => RequestRefresh();
 
     private void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender,
-        PlaybackInfoChangedEventArgs args) => RequestRefresh();
+        PlaybackInfoChangedEventArgs args)
+    {
+        // Show the new state now; the full refresh first waits for the title and may be restarted.
+        UpdateLive(sender);
+        RequestRefresh();
+    }
+
+    private void OnTimelineChanged(GlobalSystemMediaTransportControlsSession sender,
+        TimelinePropertiesChangedEventArgs args) => UpdateLive(sender);
+
+    /// <summary>Re-reads play state and position, which need no waiting, and redraws what changed.</summary>
+    private void UpdateLive(GlobalSystemMediaTransportControlsSession session)
+    {
+        if (!ReferenceEquals(session, Volatile.Read(ref _selected))) return;
+        bool playbackChanged;
+        while (true)
+        {
+            var snapshot = Snapshot;
+            var live = WithLiveState(snapshot, session);
+            lock (_sync)
+            {
+                if (_disposed != 0 || !ReferenceEquals(session, _selected)) return;
+                if (!ReferenceEquals(snapshot, _snapshot)) continue;
+                playbackChanged = snapshot.Playback != live.Playback;
+                Volatile.Write(ref _snapshot, live);
+            }
+            break;
+        }
+        RefreshDials();
+        if (playbackChanged) RefreshTiles();
+    }
+
+    private void RefreshTiles()
+    {
+        try
+        {
+            var host = _host;
+            host?.RequestButtonRefresh("MediaSession.NowPlaying");
+            host?.RequestButtonRefresh("MediaSession.PlayPause");
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Redraws the dials when their second, state or color changed. Paused media never changes, so it stays quiet.</summary>
+    private void RefreshDials()
+    {
+        IPluginHost? host;
+        lock (_sync)
+        {
+            object key = _snapshot.DialKey;
+            if (_disposed != 0 || key.Equals(_dialKey)) return;
+            _dialKey = key;
+            host = _host;
+        }
+        try
+        {
+            host?.RequestButtonRefresh(SeekCommand.Name);
+            host?.RequestButtonRefresh(TracksCommand.Name);
+            host?.RequestButtonRefresh(TrackDialCommand.Name);
+        }
+        catch (Exception) { }
+    }
 
     private async Task PollForMetadataChangesAsync()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         var nextMetadataRefresh = DateTimeOffset.MinValue;
         while (Volatile.Read(ref _disposed) == 0 && await timer.WaitForNextTickAsync())
         {
             var selected = Volatile.Read(ref _selected);
             if (selected is null) continue;
             var snapshot = Snapshot;
-            var timed = WithTimeline(snapshot, selected);
-            lock (_sync)
-            {
-                if (_disposed == 0 && ReferenceEquals(selected, _selected) && ReferenceEquals(snapshot, _snapshot))
-                    Volatile.Write(ref _snapshot, timed);
-            }
+            UpdateLive(selected);
             if (DateTimeOffset.UtcNow < nextMetadataRefresh) continue;
             nextMetadataRefresh = DateTimeOffset.UtcNow.AddSeconds(3);
             if (snapshot.ArtworkPixels is null)
@@ -237,6 +297,7 @@ internal sealed class MediaSessionService : IDisposable
                 var handlers = _sessions[removed];
                 try { removed.MediaPropertiesChanged -= handlers.Properties; } catch (Exception) { }
                 try { removed.PlaybackInfoChanged -= handlers.Playback; } catch (Exception) { }
+                try { removed.TimelinePropertiesChanged -= handlers.Timeline; } catch (Exception) { }
                 _sessions.Remove(removed);
                 _artwork.Remove(removed);
             }
@@ -245,16 +306,19 @@ internal sealed class MediaSessionService : IDisposable
                 if (_sessions.ContainsKey(session)) continue;
                 TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> properties = OnMediaPropertiesChanged;
                 TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> playback = OnPlaybackInfoChanged;
-                _sessions.Add(session, new(properties, playback));
+                TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> timeline = OnTimelineChanged;
+                _sessions.Add(session, new(properties, playback, timeline));
                 try
                 {
                     session.MediaPropertiesChanged += properties;
                     session.PlaybackInfoChanged += playback;
+                    session.TimelinePropertiesChanged += timeline;
                 }
                 catch (Exception)
                 {
                     try { session.MediaPropertiesChanged -= properties; } catch (Exception) { }
                     try { session.PlaybackInfoChanged -= playback; } catch (Exception) { }
+                    try { session.TimelinePropertiesChanged -= timeline; } catch (Exception) { }
                     _sessions.Remove(session);
                 }
             }
@@ -272,11 +336,11 @@ internal sealed class MediaSessionService : IDisposable
         }
         if (!IsArtworkRefreshCurrent(session, revision)) return;
         Publish(MediaSnapshot.FromProperties(sourceAppId, title, artist, album, playback,
-            artwork.Value.Bytes, artwork.Value.Pixels, artwork.Value.Width, artwork.Value.Height),
-            session, revision);
+            artwork.Bytes, artwork.Pixels, artwork.Width, artwork.Height)
+            with { ArtworkColor = artwork.Color }, session, revision);
     }
 
-    private async Task<(byte[] Bytes, uint[] Pixels, int Width, int Height)?> ReadArtworkAsync(
+    private async Task<ArtworkCache?> ReadArtworkAsync(
         GlobalSystemMediaTransportControlsSession session, IRandomAccessStreamReference? reference, long revision)
     {
         try
@@ -296,7 +360,7 @@ internal sealed class MediaSessionService : IDisposable
         {
             if (!IsArtworkRefreshCurrentLocked(session, revision)) return null;
             if (_artwork.TryGetValue(session, out var cached) && bytes.AsSpan().SequenceEqual(cached.Bytes))
-                return (cached.Bytes, cached.Pixels, cached.Width, cached.Height);
+                return cached;
         }
 
         stream.Seek(0);
@@ -313,13 +377,14 @@ internal sealed class MediaSessionService : IDisposable
         int width = (int)transform.ScaledWidth;
         int height = (int)transform.ScaledHeight;
         var pixels = ArtworkMapping.FromBgra(bgra, width, height);
+        var artwork = new ArtworkCache(bytes, pixels, width, height, ArtworkColor.Pick(pixels, width, height));
 
         lock (_sync)
         {
             if (!IsArtworkRefreshCurrentLocked(session, revision)) return null;
-            _artwork[session] = new(bytes, pixels, width, height);
+            _artwork[session] = artwork;
         }
-        return (bytes, pixels, width, height);
+        return artwork;
         }
         catch (Exception) { return null; }
     }
@@ -332,26 +397,40 @@ internal sealed class MediaSessionService : IDisposable
     private bool IsArtworkRefreshCurrentLocked(GlobalSystemMediaTransportControlsSession session, long revision) =>
         _disposed == 0 && _refreshRevision == revision && ReferenceEquals(_selected, session);
 
-    private static MediaSnapshot WithTimeline(MediaSnapshot snapshot, GlobalSystemMediaTransportControlsSession session)
+    private MediaSnapshot WithLiveState(MediaSnapshot snapshot, GlobalSystemMediaTransportControlsSession session)
     {
+        var playback = snapshot.Playback;
+        double rate = 1;
+        try
+        {
+            var info = session.GetPlaybackInfo();
+            // Between tracks a source briefly reports Changing; keep what was shown.
+            if (MapPlayback(info.PlaybackStatus) is var reported and not MediaPlaybackState.Unknown) playback = reported;
+            rate = info.PlaybackRate is > 0 and var reportedRate ? reportedRate : 1;
+        }
+        catch (Exception) { }
+
+        TimeSpan position = default, duration = default;
+        DateTimeOffset updated = default;
         try
         {
             var timeline = session.GetTimelineProperties();
-            var duration = timeline.EndTime - timeline.StartTime;
-            if (duration > TimeSpan.Zero)
-            {
-                var position = timeline.Position - timeline.StartTime;
-                if (snapshot.Playback == MediaPlaybackState.Playing)
-                {
-                    var age = DateTimeOffset.UtcNow - timeline.LastUpdatedTime;
-                    if (age > TimeSpan.Zero && age < duration)
-                        position += age * (session.GetPlaybackInfo().PlaybackRate ?? 1);
-                }
-                return snapshot with { Duration = duration, Position = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0, duration.Ticks)) };
-            }
+            duration = timeline.EndTime - timeline.StartTime;
+            position = timeline.Position - timeline.StartTime;
+            updated = timeline.LastUpdatedTime;
         }
         catch (Exception) { /* Some sources publish metadata without a timeline. */ }
-        return snapshot with { Duration = TimeSpan.Zero, Position = TimeSpan.Zero };
+
+        lock (_sync)
+        {
+            var now = DateTimeOffset.UtcNow;
+            playback = _expected.Resolve(playback, now);
+            if (duration <= TimeSpan.Zero)
+                return snapshot with { Playback = playback, Duration = TimeSpan.Zero, Position = TimeSpan.Zero };
+            string track = $"{snapshot.SourceAppId}\0{snapshot.Title}\0{snapshot.Artist}";
+            (position, duration) = _clock.Update(track, playback == MediaPlaybackState.Playing, rate, position, duration, updated, now);
+        }
+        return snapshot with { Playback = playback, Duration = duration, Position = position };
     }
 
     public async Task SeekAsync(int ticks)
@@ -362,7 +441,7 @@ internal sealed class MediaSessionService : IDisposable
         {
             if (!session.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled) return;
             var timeline = session.GetTimelineProperties();
-            var snapshot = WithTimeline(Snapshot, session);
+            var snapshot = WithLiveState(Snapshot, session);
             if (snapshot.Duration <= TimeSpan.Zero || !ReferenceEquals(session, Volatile.Read(ref _selected))) return;
             var target = timeline.StartTime + snapshot.SeekPosition(ticks);
             var min = timeline.StartTime;
@@ -372,8 +451,15 @@ internal sealed class MediaSessionService : IDisposable
                 if (timeline.MinSeekTime > min) min = timeline.MinSeekTime;
                 if (timeline.MaxSeekTime < max) max = timeline.MaxSeekTime;
             }
-            if (max > min && !await session.TryChangePlaybackPositionAsync(Math.Clamp(target.Ticks, min.Ticks, max.Ticks)))
+            if (max <= min) return;
+            var ticksTarget = Math.Clamp(target.Ticks, min.Ticks, max.Ticks);
+            if (!await session.TryChangePlaybackPositionAsync(ticksTarget))
+            {
                 _host?.Logger.Warn("The media session rejected seeking.");
+                return;
+            }
+            lock (_sync) _clock.Seek(TimeSpan.FromTicks(ticksTarget) - timeline.StartTime, DateTimeOffset.UtcNow);
+            UpdateLive(session);
         }
         catch (Exception ex) { _host?.Logger.Warn($"Seek failed ({ex.GetType().Name})."); }
     }
@@ -384,7 +470,12 @@ internal sealed class MediaSessionService : IDisposable
         if (session is null) return;
         try
         {
-            await session.TryTogglePlayPauseAsync();
+            var shown = Snapshot.Playback;
+            if (await session.TryTogglePlayPauseAsync())
+            {
+                lock (_sync) _expected.Toggled(shown, DateTimeOffset.UtcNow);
+                UpdateLive(session);
+            }
         }
         catch (Exception) { }
         RequestRefresh();
@@ -406,25 +497,26 @@ internal sealed class MediaSessionService : IDisposable
     private void Publish(MediaSnapshot snapshot, GlobalSystemMediaTransportControlsSession? selected, long? revision = null)
     {
         IPluginHost? host;
-        if (selected is not null) snapshot = WithTimeline(snapshot, selected);
+        if (selected is not null) snapshot = WithLiveState(snapshot, selected);
         bool displayedContentChanged, sourceChanged;
         lock (_sync)
         {
             if (_disposed != 0 || (revision.HasValue && revision.Value != _refreshRevision)) return;
             sourceChanged = _snapshot.SourceAppId != snapshot.SourceAppId || _snapshot.HasActiveMedia != snapshot.HasActiveMedia;
             displayedContentChanged = sourceChanged || _snapshot.Playback != snapshot.Playback || !_snapshot.HasSameDisplayedContent(snapshot);
+            if (!ReferenceEquals(_selected, selected)) _expected.Clear();
             Volatile.Write(ref _selected, selected);
             Volatile.Write(ref _snapshot, snapshot);
             host = _host;
         }
+        RefreshDials();
         if (!displayedContentChanged || Volatile.Read(ref _disposed) != 0) return;
         try
         {
             if (sourceChanged) host?.RequestSettingsRefresh();
-            host?.RequestButtonRefresh("MediaSession.NowPlaying");
-            host?.RequestButtonRefresh("MediaSession.PlayPause");
         }
         catch (Exception) { }
+        RefreshTiles();
     }
 
     private static MediaPlaybackState MapPlayback(GlobalSystemMediaTransportControlsSessionPlaybackStatus status) => status switch
@@ -451,6 +543,7 @@ internal sealed class MediaSessionService : IDisposable
             {
                 try { session.MediaPropertiesChanged -= handlers.Properties; } catch (Exception) { }
                 try { session.PlaybackInfoChanged -= handlers.Playback; } catch (Exception) { }
+                try { session.TimelinePropertiesChanged -= handlers.Timeline; } catch (Exception) { }
             }
             _sessions.Clear();
             _artwork.Clear();
@@ -463,7 +556,8 @@ internal sealed class MediaSessionService : IDisposable
 
     private sealed record SessionHandlers(
         TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> Properties,
-        TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> Playback);
+        TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> Playback,
+        TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> Timeline);
 
-    private sealed record ArtworkCache(byte[] Bytes, uint[] Pixels, int Width, int Height);
+    private sealed record ArtworkCache(byte[] Bytes, uint[] Pixels, int Width, int Height, PluginColor? Color);
 }

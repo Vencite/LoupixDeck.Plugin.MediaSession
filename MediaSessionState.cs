@@ -1,3 +1,5 @@
+using LoupixDeck.PluginSdk;
+
 namespace LoupixDeck.Plugin.MediaSession;
 
 internal enum MediaPlaybackState { Unknown, Playing, Paused, Stopped }
@@ -18,6 +20,11 @@ internal sealed record MediaSnapshot(
 {
     public TimeSpan Position { get; init; }
     public TimeSpan Duration { get; init; }
+    public PluginColor? ArtworkColor { get; init; }
+
+    /// <summary>Everything a dial shows; equal keys mean there is nothing to redraw.</summary>
+    public (bool, MediaPlaybackState, long, TimeSpan, PluginColor?) DialKey =>
+        (HasActiveMedia, Playback, (long)Position.TotalSeconds, Duration, ArtworkColor);
 
     public TimeSpan SeekPosition(int ticks) =>
         TimeSpan.FromSeconds(Math.Clamp(Position.TotalSeconds + 5d * ticks, 0, Duration.TotalSeconds));
@@ -37,7 +44,8 @@ internal sealed record MediaSnapshot(
         ArtworkBytes = previous.ArtworkBytes,
         ArtworkPixels = previous.ArtworkPixels,
         ArtworkWidth = previous.ArtworkWidth,
-        ArtworkHeight = previous.ArtworkHeight
+        ArtworkHeight = previous.ArtworkHeight,
+        ArtworkColor = previous.ArtworkColor
     };
 
     public static MediaSnapshot Empty { get; } = new("", "No media", "", "", MediaPlaybackState.Unknown,

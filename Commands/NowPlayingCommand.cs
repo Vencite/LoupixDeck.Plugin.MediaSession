@@ -136,7 +136,8 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         if (paused)
         {
             canvas.FillCircle(canvas.Width - 11, 11, 10, new PluginColor(0, 0, 0, 190));
-            canvas.DrawSymbol("pause", canvas.Width - 17, 4, 12, 14, PluginColor.White);
+            // The action a press runs, like the dial and the Play / Pause button.
+            canvas.DrawSymbol("play", canvas.Width - 16, 4, 11, 14, PluginColor.White);
         }
         RememberFrame(ctx, frame);
         return true;

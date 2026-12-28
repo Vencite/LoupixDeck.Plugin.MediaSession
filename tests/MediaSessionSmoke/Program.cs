@@ -117,7 +117,7 @@ Assert(animated.RenderAnimatedFrame(scrolling, initial, new() { FrameNumber = 1 
     "The marquee holds its first frame without redrawing.");
 animated.RenderAnimatedFrame(scrolling, later, new() { FrameNumber = 3, Elapsed = TimeSpan.FromSeconds(1) });
 Assert(later.Text.First().X == initial.Text.First().X - 6 && later.Text.First().Text == track.Title &&
-    later.Text.Any(t => t.Text == "0:30 / 2:00") && later.PixelDraws == 1 && later.Progress == 22 && later.Pause && later.IconSize == (12, 14),
+    later.Text.Any(t => t.Text == "0:30 / 2:00") && later.PixelDraws == 1 && later.Progress == 22 && !later.Pause && later.IconSize == (11, 14),
     "Pixel scrolling keeps Unicode intact and displays progress and pause.");
 track = track with { Artist = "Artist" };
 foreach (var layout in new[] { "ArtworkAndText", "FullBleed", "TextOnly" })
@@ -235,6 +235,98 @@ foreach (var layout in Enum.GetNames<NowPlayingLayout>())
     }
 }
 
+// Dial: skip lock, time text and strip drawing.
+long now = 1000;
+var skipLock = new SkipLock(() => now);
+int skipped = 0;
+var dialMedia = MediaSnapshot.Empty;
+var tracks = new TracksCommand(() => dialMedia, next => { skipped += next ? 1 : -1; return Task.CompletedTask; },
+    () => Task.CompletedTask, skipLock);
+var dialContext = new CommandContext { Parameters = [], Host = null!, Target = ButtonTargets.RotaryEncoder };
+await tracks.ApplyAdjustment(dialContext, 3);
+Assert(skipped == 1, "The first step changes one track, however many ticks it carries.");
+for (int i = 0; i < 10; i++) { now += 300; await tracks.ApplyAdjustment(dialContext, 1); }
+Assert(skipped == 1, "A long spin stays one track because every step restarts the wait.");
+now += 399; await tracks.ApplyAdjustment(dialContext, -1);
+Assert(skipped == 1, "A step within 400 ms is ignored in both directions.");
+now += 400; await tracks.ApplyAdjustment(dialContext, 0);
+Assert(skipped == 1, "An empty step does nothing.");
+await tracks.ApplyAdjustment(dialContext, -1);
+Assert(skipped == 0, "After 400 ms of quiet the next step changes the track again.");
+
+Assert(NowPlayingCommand.Clock(TimeSpan.FromSeconds(174)) == "2:54" && NowPlayingCommand.Clock(TimeSpan.FromSeconds(5)) == "0:05" &&
+       NowPlayingCommand.Clock(new TimeSpan(1, 2, 45)) == "1:02:45", "Time has no leading zero and shows hours when needed.");
+Assert(tracks.GetValue(dialContext) == new AdjustmentValue(0, "–"), "No player shows a dash.");
+dialMedia = mapped;
+Assert(tracks.GetValue(dialContext) == new AdjustmentValue(0, ""), "An unknown duration shows an empty arc without text.");
+dialMedia = mapped with { Duration = TimeSpan.FromSeconds(348), Position = TimeSpan.FromSeconds(174) };
+Assert(tracks.GetValue(dialContext) == new AdjustmentValue(0.5, "2:54"), "A known duration shows progress and time.");
+Assert(dialMedia.DialKey == (dialMedia with { Position = TimeSpan.FromSeconds(174.6) }).DialKey &&
+       dialMedia.DialKey != (dialMedia with { Position = TimeSpan.FromSeconds(175) }).DialKey &&
+       dialMedia.DialKey != (dialMedia with { Playback = MediaPlaybackState.Paused }).DialKey,
+    "Dials redraw once a second and on pause, not more often.");
+
+var dial = new TrackDialCommand(() => dialMedia, () => Task.CompletedTask);
+Assert(dial.SupportedTargets.HasFlag(ButtonTargets.RotaryEncoder), "The dial editor can offer the strip command.");
+RecordingCanvas DrawDial(string options)
+{
+    var canvas = new RecordingCanvas(60, 90);
+    dial.RenderImage(new CommandContext { Parameters = [options], Host = null!, Target = ButtonTargets.TouchButton }, canvas);
+    return canvas;
+}
+var drawnDial = DrawDial("""{"color":"#FF0000"}""");
+Assert(drawnDial.Pause && drawnDial.Arcs is [_, { Sweep: 135, Color: { R: 255, G: 0, B: 0, A: 255 } }] &&
+       drawnDial.Text is [{ Text: "2:54" }] && drawnDial.Text[0].Y + drawnDial.Text[0].Height <= 90,
+    "A playing dial shows pause, half an arc in the chosen color and the time.");
+dialMedia = dialMedia with { Playback = MediaPlaybackState.Paused, ArtworkColor = new PluginColor(0, 200, 0) };
+drawnDial = DrawDial("""{"color":"#FF0000"}""");
+Assert(!drawnDial.Pause && drawnDial.Arcs[1].Color is { R: 255, A: < 255 }, "A paused dial shows play and a dimmed arc; artwork color is off.");
+Assert(DrawDial("""{"color":"#FF0000","artworkColor":"true"}""").Arcs[1].Color is { R: 0, G: 200 }, "Artwork color is used when enabled.");
+dialMedia = dialMedia with { ArtworkColor = null };
+Assert(DrawDial("""{"color":"#FF0000","artworkColor":"true"}""").Arcs[1].Color.R == 255, "Without an artwork color the chosen one stays.");
+dialMedia = MediaSnapshot.Empty;
+Assert(DrawDial("{}") is { Arcs.Count: 1, Text: [{ Text: "–" }] }, "No player shows an empty arc and a dash.");
+
+// Artwork color.
+uint[] Fill(Func<int, uint> pixel) => Enumerable.Range(0, 64 * 64).Select(pixel).ToArray();
+Assert(ArtworkColor.Pick(Fill(_ => 0xFF000000), 64, 64) is null && ArtworkColor.Pick(Fill(_ => 0xFFFFFFFF), 64, 64) is null &&
+       ArtworkColor.Pick(Fill(i => i % 3 == 0 ? 0xFF808080 : 0xFF303030), 64, 64) is null && ArtworkColor.Pick([], 0, 0) is null,
+    "Black and white or missing artwork gives no color.");
+Assert(ArtworkColor.Pick(Fill(i => i / 64 < 40 ? 0xFFFFFFFF : i / 64 < 58 ? 0xFFE02020 : 0xFF2020E0), 64, 64) is { R: > 200, G: < 90, B: < 90 },
+    "The larger saturated color wins over white and a smaller color.");
+Assert(ArtworkColor.Pick(Fill(_ => 0xFF101060), 64, 64) is { } brightened && ArtworkColor.Contrast(brightened) >= 4.5 &&
+       brightened.B > brightened.R, "A dark color is brightened and keeps its hue.");
+
+// Position between reports, with the timing measured from Spotify.
+var start = DateTimeOffset.UnixEpoch.AddDays(1);
+DateTimeOffset At(double seconds) => start.AddSeconds(seconds);
+TimeSpan Sec(double seconds) => TimeSpan.FromSeconds(seconds);
+var clock = new PlaybackClock();
+Assert(clock.Update("a", true, 1, Sec(217), Sec(219), At(0), At(1)) == (Sec(218), Sec(219)), "A report is moved on by its age.");
+Assert(clock.Update("b", true, 1, Sec(217), Sec(219), At(0), At(1.5)) == (Sec(0), Sec(0)), "A new track starts at zero before its report.");
+Assert(clock.Update("b", true, 1, Sec(217), Sec(219), At(0), At(4.5)) == (Sec(3), Sec(0)), "The time runs while the length is unknown.");
+Assert(clock.Update("b", true, 1, Sec(2), Sec(138), At(4.5), At(5.5)) == (Sec(3), Sec(138)), "The first report of the new track takes over.");
+Assert(clock.Update("b", false, 1, Sec(2), Sec(138), At(4.5), At(7.5)).Position == Sec(5) &&
+       clock.Update("b", false, 1, Sec(2), Sec(138), At(4.5), At(60)).Position == Sec(5), "Pause holds the position.");
+Assert(clock.Update("b", true, 1, Sec(2), Sec(138), At(4.5), At(61)).Position == Sec(5) &&
+       clock.Update("b", true, 1, Sec(2), Sec(138), At(4.5), At(62)).Position == Sec(6), "Resuming does not skip the paused time.");
+clock.Seek(Sec(100), At(62));
+Assert(clock.Update("b", true, 1, Sec(2), Sec(138), At(4.5), At(63)).Position == Sec(101), "Seeking shows at once.");
+Assert(clock.Update("b", true, 1, Sec(2), Sec(138), At(4.5), At(300)).Position == Sec(138), "The clock stops at the end.");
+clock = new PlaybackClock();
+clock.Update("a", true, 1, Sec(0), Sec(200), At(0), At(1));
+Assert(clock.Update("b", true, 1, Sec(0), Sec(200), At(0), At(2)) == (Sec(2), Sec(200)), "A title that arrives after its report does not reset it.");
+dialMedia = mapped with { Position = Sec(3) };
+Assert(tracks.GetValue(dialContext) == new AdjustmentValue(0, "0:03"), "The time shows before the length is known.");
+
+var expected = new ExpectedPlayback();
+expected.Toggled(MediaPlaybackState.Playing, At(0));
+Assert(expected.Resolve(MediaPlaybackState.Playing, At(1)) == MediaPlaybackState.Paused, "A press shows before the source reports it.");
+Assert(expected.Resolve(MediaPlaybackState.Paused, At(2)) == MediaPlaybackState.Paused &&
+       expected.Resolve(MediaPlaybackState.Playing, At(2.1)) == MediaPlaybackState.Playing, "After the report the source decides again.");
+expected.Toggled(MediaPlaybackState.Playing, At(10));
+Assert(expected.Resolve(MediaPlaybackState.Playing, At(13)) == MediaPlaybackState.Playing, "A press the source ignored is dropped.");
+
 Console.WriteLine("Media Session smoke checks passed.");
 
 static Task<MediaPlaybackState> ReadPlayback(FakeSession session) => session.throws
@@ -293,7 +385,8 @@ sealed class RecordingCanvas(int width, int height) : IRenderCanvas
     public void DrawCircle(int centerX, int centerY, int radius, int strokeWidth, PluginColor color) { }
     public void FillEllipse(int x, int y, int width, int height, PluginColor color) { }
     public void DrawEllipse(int x, int y, int width, int height, int strokeWidth, PluginColor color) { }
-    public void DrawArc(int x, int y, int width, int height, float startAngle, float sweepAngle, int strokeWidth, PluginColor color) { }
+    public void DrawArc(int x, int y, int width, int height, float startAngle, float sweepAngle, int strokeWidth, PluginColor color) => Arcs.Add((sweepAngle, color));
+    public List<(float Sweep, PluginColor Color)> Arcs { get; } = [];
     public void FillArc(int x, int y, int width, int height, float startAngle, float sweepAngle, PluginColor color) { }
     public void DrawLine(int x1, int y1, int x2, int y2, int strokeWidth, PluginColor color) { }
     public void DrawText(string text, int x, int y, int width, int height, PluginColor color, float fontSize,

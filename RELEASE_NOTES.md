@@ -1,8 +1,6 @@
-# Media Session 1.0.0
+- New Tracks preset for a dial: turn to change the track, press to play or pause. One quick spin changes one track.
+- Seek and Tracks now show the current time live on the side strip, also right after a track change.
+- Play and pause show up right away on all buttons. The paused badge on Now Playing is now a play icon, same as on the dial.
+- New Track dial command for the side strip, with a play / pause icon and optional color from the artwork. Add it as the dial's Strip Tap command and set Look to "Strip tap button".
 
-- Pick a Windows media source or keep automatic selection.
-- Add a Play / Pause button or seek with a dial.
-- Use FullBleed and Compact layouts, smoother scrolling, adjustable text size and optional playback indicators.
-- New Now Playing buttons use a transparent background without extra host layers. Existing bindings keep their options.
-
-Requires Windows 10 version 2004 or later and LoupixDeck 1.72.0 or later.
+If the app doesn't report the track length, the arc stays empty.

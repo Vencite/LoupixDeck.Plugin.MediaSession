@@ -28,21 +28,3 @@ internal sealed class TransportCommand(MediaSessionService service, TransportAct
 
     public Task Execute(CommandContext ctx) => service.SkipAsync(next: action == TransportAction.Next);
 }
-
-internal sealed class SeekCommand(MediaSessionService service) : IAdjustmentCommand
-{
-    public ButtonTargets SupportedTargets => ButtonTargets.RotaryEncoder;
-    public CommandDescriptor Descriptor { get; } = new()
-    {
-        CommandName = "MediaSession.Seek", DisplayName = "Seek", Group = "Media Session", Icon = "\U000F11F8"
-    };
-    public Task Execute(CommandContext ctx) => ApplyReset(ctx);
-    public Task ApplyReset(CommandContext ctx) => service.PlayPauseAsync();
-    public Task ApplyAdjustment(CommandContext ctx, int ticks) => service.SeekAsync(ticks);
-    public AdjustmentValue? GetValue(CommandContext ctx)
-    {
-        var snapshot = service.Snapshot;
-        return snapshot.Duration > TimeSpan.Zero
-            ? new(snapshot.Position / snapshot.Duration, NowPlayingCommand.Clock(snapshot.Position)) : null;
-    }
-}

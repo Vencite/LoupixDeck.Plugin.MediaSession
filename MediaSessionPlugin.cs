@@ -11,7 +11,7 @@ public sealed class MediaSessionPlugin : LoupixPlugin, IPluginSettingsPage
     {
         Id = "mediasession",
         Name = "Media Session",
-        Version = new Version(1, 0, 0),
+        Version = new Version(1, 0, 1),
         SdkVersion = SdkInfo.Version,
         Author = "Vencite",
         Description = "Show and control the current Windows media session from LoupixDeck.",
@@ -22,10 +22,26 @@ public sealed class MediaSessionPlugin : LoupixPlugin, IPluginSettingsPage
     [
         new NowPlayingCommand(() => _service.Snapshot, _service.PlayPauseAsync),
         new PlayPauseCommand(() => _service.Snapshot, _service.PlayPauseAsync),
-        new SeekCommand(_service),
+        new SeekCommand(() => _service.Snapshot, _service.SeekAsync, _service.PlayPauseAsync),
+        new TracksCommand(() => _service.Snapshot, _service.SkipAsync, _service.PlayPauseAsync,
+            new SkipLock(() => Environment.TickCount64)),
+        new TrackDialCommand(() => _service.Snapshot, _service.PlayPauseAsync),
         new TransportCommand(_service, TransportAction.Next),
         new TransportCommand(_service, TransportAction.Previous)
     ];
+
+    public override IEnumerable<DialPresetDescriptor> GetDialPresets()
+    {
+        var tracks = new MenuCommandRef { CommandName = TracksCommand.Name };
+        yield return new()
+        {
+            Id = "tracks", Name = "Tracks", Glyph = "\U000F040E",
+            Actions = new Dictionary<RotaryAction, MenuCommandRef>
+            {
+                [RotaryAction.CounterClockwise] = tracks, [RotaryAction.Clockwise] = tracks, [RotaryAction.Press] = tracks
+            }
+        };
+    }
 
     public IReadOnlyList<PluginSettingDescriptor> SettingsSchema =>
     [
