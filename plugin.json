@@ -1,8 +1,8 @@
 {
   "id": "mediasession",
   "name": "Media Session",
-  "version": "0.1.0",
-  "sdkVersion": "1.26.0",
+  "version": "1.0.0",
+  "sdkVersion": "1.39.0",
   "iconFile": "icon.png",
   "entryAssembly": "LoupixDeck.Plugin.MediaSession.dll",
   "platform": "Windows",

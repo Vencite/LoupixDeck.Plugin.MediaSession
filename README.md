@@ -5,7 +5,7 @@ Show the current Windows media session on a [LoupixDeck](https://github.com/Radi
 ## Features
 
 - Show artwork, title and artist from the selected Windows media session.
-- Choose between artwork with text, text only and artwork only.
+- Choose between five layouts with optional playback time, progress and pause indicator.
 - Scroll long titles and artists in a continuous loop when enabled.
 - Assign Next and Previous commands separately if wanted.
 
@@ -30,7 +30,7 @@ ArtworkOnly layout:
 ## Requirements
 
 - Windows 10 version 2004 or later, or Windows 11.
-- LoupixDeck 1.34.0 or later (Plugin SDK 1.26.0 or later).
+- LoupixDeck 1.72.0 or later.
 - A media source that publishes a Windows Global System Media Transport Controls session.
 
 ## Installation
@@ -43,6 +43,10 @@ For local builds and dev deployment, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 Add **Now Playing** to a touch button. Press it to toggle playback for the selected Windows media session. The optional **Next** and **Previous** commands skip tracks.
 
+Use **Play / Pause** for a separate button with a live icon. Assign **Seek** to a dial to move five seconds per step or press the dial to play or pause. Seeking requires a Windows media source that allows position changes.
+
+In plugin settings, **List sources** shows the Windows app IDs. Enter one in **Source app ID** and save to control only that app. Clear it to return to automatic selection. Sessions from different tabs can share an app ID.
+
 ## Button customization
 
 Now Playing has these parameters in this order:
@@ -54,10 +58,17 @@ Now Playing has these parameters in this order:
    - `ArtworkAndText` - artwork above the title and artist (default).
    - `TextOnly` - title and artist without artwork.
    - `ArtworkOnly` - artwork fills the whole button and is center-cropped to a square.
+   - `FullBleed` - cropped artwork with a shaded text area.
+   - `Compact` - title only, with room for progress.
 5. `ScrollTitle` - scroll a long title instead of shortening it (default `false`).
 6. `ScrollArtist` - scroll a long artist instead of shortening it (default `false`).
+7. `ShowProgress` - show a progress bar when duration is known.
+8. `ShowTime` - show elapsed and total time when available.
+9. `ShowPause` - show a badge while paused.
+10. `ScrollSpeed` - 5 to 80 pixels per second, default 24.
+11. `TextSize` - title size from 8 to 20, default 13.
 
-Enable the matching scroll option to loop long text continuously; it does not pause on an empty frame.
+Scrolling holds the first frame briefly before each loop. New Now Playing buttons start without extra host layers. Existing buttons retain their layers, which you can hide in the editor.
 
 ## Current limitations
 

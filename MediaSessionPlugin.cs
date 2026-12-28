@@ -4,14 +4,14 @@ using LoupixDeck.Plugin.MediaSession.Windows;
 
 namespace LoupixDeck.Plugin.MediaSession;
 
-public sealed class MediaSessionPlugin : LoupixPlugin
+public sealed class MediaSessionPlugin : LoupixPlugin, IPluginSettingsPage
 {
     private readonly MediaSessionService _service = new();
     public override PluginMetadata Metadata { get; } = new()
     {
         Id = "mediasession",
         Name = "Media Session",
-        Version = new Version(0, 1, 0),
+        Version = new Version(1, 0, 0),
         SdkVersion = SdkInfo.Version,
         Author = "Vencite",
         Description = "Show and control the current Windows media session from LoupixDeck.",
@@ -21,9 +21,27 @@ public sealed class MediaSessionPlugin : LoupixPlugin
     public override IEnumerable<IPluginCommand> GetCommands() =>
     [
         new NowPlayingCommand(() => _service.Snapshot, _service.PlayPauseAsync),
+        new PlayPauseCommand(_service),
+        new SeekCommand(_service),
         new TransportCommand(_service, TransportAction.Next),
         new TransportCommand(_service, TransportAction.Previous)
     ];
+
+    public IReadOnlyList<PluginSettingDescriptor> SettingsSchema =>
+    [
+        new() { Key = "session", Kind = PluginSettingKind.Heading,
+            Label = _service.Snapshot.HasActiveMedia ? _service.Snapshot.SourceAppId : "No active session",
+            Status = _service.Snapshot.HasActiveMedia ? PluginSettingStatus.Ok : PluginSettingStatus.None },
+        new() { Key = "source", Label = "Source app ID", Kind = PluginSettingKind.Text, DefaultValue = "",
+            Description = "Leave empty for automatic selection. Use List sources to find the exact Windows app ID." }
+    ];
+
+    public IReadOnlyList<PluginSettingAction> SettingsActions =>
+    [
+        new() { Label = "List sources", Invoke = () => Task.FromResult(_service.ListSources()) }
+    ];
+
+    public void OnSettingsSaved() => _service.RequestRefresh();
 
     public override void Initialize(IPluginHost host)
     {

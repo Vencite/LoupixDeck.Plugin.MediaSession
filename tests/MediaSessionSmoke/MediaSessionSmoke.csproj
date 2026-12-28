@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="LoupixDeck.PluginSdk" Version="1.26.0" />
+    <PackageReference Include="LoupixDeck.PluginSdk" Version="1.39.0" />
     <Compile Include="../../MediaSessionState.cs" Link="MediaSessionState.cs" />
     <Compile Include="../../Commands/NowPlayingCommand.cs" Link="NowPlayingCommand.cs" />
   </ItemGroup>

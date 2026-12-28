@@ -15,7 +15,7 @@
   <ItemGroup>
     <EmbeddedResource Include="icon.png" LogicalName="LoupixDeck.Plugin.MediaSession.icon.png" />
     <None Update="icon.png" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="LoupixDeck.PluginSdk" Version="1.26.0">
+    <PackageReference Include="LoupixDeck.PluginSdk" Version="1.39.0">
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
   </ItemGroup>

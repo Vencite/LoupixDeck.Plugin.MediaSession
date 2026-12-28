@@ -3,9 +3,9 @@ using LoupixDeck.PluginSdk;
 
 namespace LoupixDeck.Plugin.MediaSession.Commands;
 
-internal enum NowPlayingLayout { ArtworkAndText, TextOnly, ArtworkOnly }
+internal enum NowPlayingLayout { ArtworkAndText, TextOnly, ArtworkOnly, FullBleed, Compact }
 
-internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Task> playPause) : IDisplayImageCommand
+internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Task> playPause) : IDisplayImageCommand, IAnimatedDisplayCommand
 {
     private const long TouchFeedbackHoldMilliseconds = 250;
     private readonly object _frameSync = new();
@@ -19,7 +19,12 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         new("ShowArtist", typeof(bool)) { DefaultValue = "true" },
         new("Layout", typeof(NowPlayingLayout)) { DefaultValue = nameof(NowPlayingLayout.ArtworkAndText) },
         new("ScrollTitle", typeof(bool)) { DefaultValue = "false" },
-        new("ScrollArtist", typeof(bool)) { DefaultValue = "false" }
+        new("ScrollArtist", typeof(bool)) { DefaultValue = "false" },
+        new("ShowProgress", typeof(bool)) { DefaultValue = "false" },
+        new("ShowTime", typeof(bool)) { DefaultValue = "false" },
+        new("ShowPause", typeof(bool)) { DefaultValue = "false" },
+        new("ScrollSpeed", typeof(int)) { DefaultValue = "24" },
+        new("TextSize", typeof(int)) { DefaultValue = "13" }
     ];
 
     public TimeSpan UpdateInterval => TimeSpan.FromMilliseconds(250);
@@ -31,7 +36,8 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         Group = "Media Session",
         Icon = "\U000F040C",
         Description = "Show the current system media session; press to play or pause.",
-        ParameterTemplate = "({ShowArtwork}, {ShowTitle}, {ShowArtist}, {Layout}, {ScrollTitle}, {ScrollArtist})",
+        ParameterTemplate = "({ShowArtwork}, {ShowTitle}, {ShowArtist}, {Layout}, {ScrollTitle}, {ScrollArtist}, {ShowProgress}, {ShowTime}, {ShowPause}, {ScrollSpeed}, {TextSize})",
+        ButtonLayout = new() { Mode = ButtonLayoutMode.None },
         Parameters = Parameters
     };
 
@@ -46,126 +52,112 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         return playPause();
     }
 
-    public bool RenderImage(CommandContext ctx, IRenderCanvas canvas)
+    public int TargetFps => 20;
+
+    public AnimationFrameInfo RenderAnimatedFrame(CommandContext ctx, IRenderCanvas canvas, AnimationFrameContext frame) =>
+        Render(ctx, canvas, frame.Elapsed, frame.FrameNumber == 0)
+            ? AnimationFrameInfo.Frame(frame.FrameNumber) : AnimationFrameInfo.Skip();
+
+    public bool RenderImage(CommandContext ctx, IRenderCanvas canvas) =>
+        Render(ctx, canvas, TimeSpan.FromMilliseconds(Environment.TickCount64), false);
+
+    private bool Render(CommandContext ctx, IRenderCanvas canvas, TimeSpan elapsed, bool force)
     {
         if (IsRefreshBlocked(ctx)) return false;
-
         var snapshot = getSnapshot();
-        bool showArtwork = ReadBool(ctx, 0, true);
-        bool showTitle = ReadBool(ctx, 1, true);
-        bool showArtist = ReadBool(ctx, 2, true);
         var layout = ReadLayout(ctx);
-        bool scrollTitle = ReadBool(ctx, 4, false);
-        bool scrollArtist = ReadBool(ctx, 5, false);
-        bool artworkOnly = layout == NowPlayingLayout.ArtworkOnly;
-        bool textOnly = layout == NowPlayingLayout.TextOnly;
-        bool drawArtwork = !textOnly && showArtwork && snapshot.ArtworkPixels is { Length: > 0 };
+        bool cover = layout is NowPlayingLayout.FullBleed or NowPlayingLayout.ArtworkOnly;
+        bool artwork = layout is not (NowPlayingLayout.TextOnly or NowPlayingLayout.Compact) &&
+            ReadBool(ctx, 0, true) && snapshot.ArtworkPixels is { Length: > 0 };
+        bool text = layout != NowPlayingLayout.ArtworkOnly;
+        string? title = text && (ReadBool(ctx, 1, true) || !snapshot.HasActiveMedia) ? snapshot.Title : null;
+        string? artist = text && layout != NowPlayingLayout.Compact && ReadBool(ctx, 2, true) &&
+            !string.IsNullOrWhiteSpace(snapshot.Artist) ? snapshot.Artist : null;
+        bool timed = snapshot.Duration > TimeSpan.Zero;
+        bool bar = timed && ReadBool(ctx, 6, layout == NowPlayingLayout.Compact);
+        bool clock = timed && ReadBool(ctx, 7, false);
+        bool paused = ReadBool(ctx, 8, false) && snapshot.Playback == MediaPlaybackState.Paused;
+        int speed = Number(ctx, 9, 24, 5, 80);
+        int size = Number(ctx, 10, 13, 8, 20);
+        int artistSize = Math.Max(8, size - 2);
+        int width = Math.Max(1, canvas.Width - 24);
+        int titleOffset = Offset(title, ReadBool(ctx, 4, false), size, true);
+        int artistOffset = Offset(artist, ReadBool(ctx, 5, false), artistSize, false);
+        int progress = bar ? (int)Math.Clamp(canvas.Width * (snapshot.Position / snapshot.Duration), 0, canvas.Width) : -1;
+        string? time = clock ? $"{Clock(snapshot.Position)} / {Clock(snapshot.Duration)}" : null;
+        var frame = new RenderFrame(layout, canvas.Width, canvas.Height, artwork ? snapshot.ArtworkPixels : null,
+            title, artist, size, titleOffset, artistOffset, progress, time, paused);
+        if (!force && IsUnchanged(ctx, frame)) return false;
 
-        if (artworkOnly)
+        canvas.Clear(PluginColor.Transparent);
+        int bottom = canvas.Height - (bar ? 4 : 0) - (clock ? 13 : 0);
+        int top = 4;
+        if (artwork)
         {
-            var frame = new RenderFrame(layout, canvas.Width, canvas.Height,
-                drawArtwork ? snapshot.ArtworkPixels : null,
-                drawArtwork ? snapshot.ArtworkWidth : 0, drawArtwork ? snapshot.ArtworkHeight : 0,
-                null, null);
-            if (IsUnchanged(ctx, frame)) return false;
-
-            canvas.Clear(PluginColor.Black);
-            if (drawArtwork) DrawArtwork(canvas, snapshot, 0, 0, canvas.Width, canvas.Height, crop: true);
-            RememberFrame(ctx, frame);
-            return true;
+            int height = cover ? canvas.Height : Math.Max(1, (int)(bottom * 0.46));
+            DrawArtwork(canvas, snapshot, 0, 0, canvas.Width, height, crop: cover);
+            if (!cover) top += height;
+            else if (layout == NowPlayingLayout.FullBleed)
+            {
+                top = Math.Max(0, bottom - size * 3);
+                canvas.FillRectangle(0, top, canvas.Width, canvas.Height - top, new PluginColor(0, 0, 0, 165));
+            }
         }
 
-        const int horizontalPadding = 12;
-        const int verticalPadding = 5;
-        int textTop = verticalPadding;
-        int textHeight = canvas.Height - 2 * verticalPadding;
-        if (drawArtwork)
+        int lines = (title is null ? 0 : 1) + (artist is null ? 0 : 1);
+        int lineHeight = Math.Max(1, (bottom - top - 3) / Math.Max(1, lines));
+        if (title is not null) DrawLine(title, titleOffset, size, true);
+        if (artist is not null) DrawLine(artist, artistOffset, artistSize, false);
+        if (time is not null)
+            canvas.DrawText(time, 0, bottom, canvas.Width, 13, PluginColor.White,
+                Math.Min(10, 10 * canvas.Width / Math.Max(1, canvas.MeasureText(time, 10))), outlined: true);
+        if (bar)
         {
-            int artworkHeight = (int)(canvas.Height * 0.46f);
-            textTop = artworkHeight + verticalPadding;
-            textHeight = canvas.Height - textTop - verticalPadding;
+            canvas.FillRectangle(0, canvas.Height - 3, canvas.Width, 3, new PluginColor(80, 80, 80));
+            if (progress > 0) canvas.FillRectangle(0, canvas.Height - 3, progress, 3, PluginColor.White);
         }
-
-        bool showTitleText = showTitle || !snapshot.HasActiveMedia;
-        bool showArtistText = showArtist && snapshot.HasActiveMedia && !string.IsNullOrWhiteSpace(snapshot.Artist);
-        int lineCount = (showTitleText ? 1 : 0) + (showArtistText ? 1 : 0);
-        int width = Math.Max(1, canvas.Width - 2 * horizontalPadding);
-        var elapsed = Elapsed();
-        string? title = showTitleText
-            ? snapshot.HasActiveMedia ? snapshot.Title : "No media"
-            : null;
-        string? artist = showArtistText ? snapshot.Artist : null;
-        bool titleIsScrolling = title is not null && scrollTitle && canvas.MeasureText(title, 13, bold: true) > width;
-        bool artistIsScrolling = artist is not null && scrollArtist && canvas.MeasureText(artist, 11) > width;
-        string? visibleTitle = title is null ? null : VisibleText(title, canvas, width, 13, true, scrollTitle, elapsed);
-        string? visibleArtist = artist is null ? null : VisibleText(artist, canvas, width, 11, false, scrollArtist, elapsed);
-        var frameKey = new RenderFrame(layout, canvas.Width, canvas.Height,
-            drawArtwork ? snapshot.ArtworkPixels : null,
-            drawArtwork ? snapshot.ArtworkWidth : 0, drawArtwork ? snapshot.ArtworkHeight : 0,
-            visibleTitle, visibleArtist);
-        if (IsUnchanged(ctx, frameKey)) return false;
-
-        canvas.Clear(PluginColor.Black);
-        if (drawArtwork)
-            DrawArtwork(canvas, snapshot, 0, 0, canvas.Width, (int)(canvas.Height * 0.46f));
-        if (lineCount == 0)
+        if (paused)
         {
-            RememberFrame(ctx, frameKey);
-            return true;
+            canvas.FillCircle(canvas.Width - 11, 11, 10, new PluginColor(0, 0, 0, 190));
+            canvas.DrawSymbol("pause", canvas.Width - 18, 4, 14, 14, PluginColor.White);
         }
-
-        int lineHeight = textHeight / lineCount;
-        if (showTitleText)
-        {
-            DrawLine(visibleTitle!, titleIsScrolling, 13, bold: true,
-                canvas, horizontalPadding, textTop, width, lineHeight);
-            textTop += lineHeight;
-        }
-        if (showArtistText)
-            DrawLine(visibleArtist!, artistIsScrolling, 11, bold: false, canvas, horizontalPadding, textTop,
-                width, canvas.Height - verticalPadding - textTop);
-        RememberFrame(ctx, frameKey);
+        RememberFrame(ctx, frame);
         return true;
-    }
 
-    private static void DrawLine(string text, bool scrolling, float fontSize, bool bold,
-        IRenderCanvas canvas, int x, int y, int width, int height)
-    {
-        canvas.DrawText(text,
-            x, y, width, height, PluginColor.White, fontSize,
-            scrolling ? TextHAlign.Left : TextHAlign.Center, TextVAlign.Middle, bold: bold);
-    }
-
-    internal static string VisibleText(string value, IRenderCanvas canvas, int width, float fontSize,
-        bool bold, bool scroll, TimeSpan elapsed)
-    {
-        if (canvas.MeasureText(value, fontSize, bold) <= width) return value;
-        if (!scroll) return Fit(value, canvas, width, fontSize, bold);
-
-        const string gap = "   ";
-        var repeated = string.Concat(value, gap, value, gap, value);
-        var starts = StringInfo.ParseCombiningCharacters(repeated);
-        var advances = new float[starts.Length + 1];
-        for (int i = 0; i < starts.Length; i++)
+        int Offset(string? value, bool enabled, int font, bool bold)
         {
-            int end = i + 1 == starts.Length ? repeated.Length : starts[i + 1];
-            advances[i + 1] = advances[i] + canvas.MeasureText(repeated[starts[i]..end], fontSize, bold);
+            if (!enabled || value is null) return -1;
+            float length = canvas.MeasureText(value, font, bold);
+            if (length <= width) return -1;
+            int cycle = (int)Math.Ceiling(length) + 18;
+            double seconds = elapsed.TotalSeconds % (cycle / (double)speed + 0.75);
+            return (int)(Math.Max(0, seconds - 0.75) * speed);
         }
 
-        int valueElements = StringInfo.ParseCombiningCharacters(value).Length;
-        int gapElements = StringInfo.ParseCombiningCharacters(gap).Length;
-        float cycleWidth = advances[valueElements + gapElements];
-        float offset = (float)(Math.Max(0, elapsed.TotalSeconds) * 24 % cycleWidth);
-        int start = 0;
-        while (start < starts.Length && advances[start + 1] <= offset) start++;
-        if (start == starts.Length) return "";
-
-        int endIndex = start;
-        while (endIndex < starts.Length && advances[endIndex + 1] - advances[start] <= width)
-            endIndex++;
-        if (endIndex == start) return Fit(value, canvas, width, fontSize, bold);
-        return repeated[starts[start]..(endIndex == starts.Length ? repeated.Length : starts[endIndex])];
+        void DrawLine(string value, int offset, int font, bool bold)
+        {
+            if (offset < 0)
+            {
+                if (canvas.MeasureText(value, font, bold) > width) value = Fit(value, canvas, width, font, bold);
+                canvas.DrawText(value, 12, top, width, lineHeight, PluginColor.White, font,
+                    TextHAlign.Center, TextVAlign.Middle, bold);
+            }
+            else
+            {
+                int length = (int)Math.Ceiling(canvas.MeasureText(value, font, bold));
+                for (int x = 12 - offset; x < canvas.Width; x += length + 18)
+                    canvas.DrawText(value, x, top, length + 2, lineHeight, PluginColor.White, font,
+                        TextHAlign.Left, TextVAlign.Middle, bold);
+            }
+            top += lineHeight;
+        }
     }
+
+    internal static string Clock(TimeSpan time) => time.TotalHours >= 1
+        ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : $"{time.Minutes}:{time.Seconds:00}";
+
+    private static int Number(CommandContext ctx, int index, int fallback, int min, int max) =>
+        int.TryParse(Read(ctx, index, ""), out int value) ? Math.Clamp(value, min, max) : fallback;
 
     private static string Fit(string value, IRenderCanvas canvas, int width, float fontSize, bool bold)
     {
@@ -227,7 +219,6 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         ? $"{context.Device?.Slug}\0{buttonKey}"
         : null;
 
-    private static TimeSpan Elapsed() => TimeSpan.FromMilliseconds(Environment.TickCount64);
 
     private static void DrawArtwork(IRenderCanvas canvas, MediaSnapshot snapshot, int x, int y, int width, int height,
         bool crop = false)
@@ -247,6 +238,7 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
     }
 
     private sealed record RenderFrame(NowPlayingLayout Layout, int CanvasWidth, int CanvasHeight,
-        uint[]? ArtworkPixels, int ArtworkWidth, int ArtworkHeight, string? Title, string? Artist);
+        uint[]? ArtworkPixels, string? Title, string? Artist, int Size, int TitleOffset, int ArtistOffset,
+        int Progress, string? Time, bool Paused);
 
 }

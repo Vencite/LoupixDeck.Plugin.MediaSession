@@ -90,38 +90,33 @@ Assert(HasValidSurrogates(titleDraw), "Long Unicode titles are shortened on text
 var nowPlaying = new NowPlayingCommand(() => renderSnapshot, () => Task.CompletedTask);
 Assert(nowPlaying.Descriptor.CommandName == "MediaSession.NowPlaying" &&
        nowPlaying.Descriptor.Parameters.Select(parameter => parameter.Name).SequenceEqual(
-           ["ShowArtwork", "ShowTitle", "ShowArtist", "Layout", "ScrollTitle", "ScrollArtist"]),
+           ["ShowArtwork", "ShowTitle", "ShowArtist", "Layout", "ScrollTitle", "ScrollArtist", "ShowProgress", "ShowTime", "ShowPause", "ScrollSpeed", "TextSize"]),
     "Now Playing keeps its command ID and declares stable parameter ordering.");
 Assert(nowPlaying.Descriptor.Parameters[3].ParameterType.IsEnum &&
        Enum.GetNames(nowPlaying.Descriptor.Parameters[3].ParameterType).SequenceEqual(
-           ["ArtworkAndText", "TextOnly", "ArtworkOnly"]),
-    "Layout is a dropdown with the three supported modes.");
-Assert(!string.IsNullOrEmpty(NowPlayingCommand.VisibleText("A long scrolling media title", canvas, 36, 10, false, true, TimeSpan.Zero)) &&
-       NowPlayingCommand.VisibleText("A long scrolling media title", canvas, 36, 10, false, true, TimeSpan.FromSeconds(2)) !=
-       NowPlayingCommand.VisibleText("A long scrolling media title", canvas, 36, 10, false, true, TimeSpan.Zero),
-    "Enabled scrolling changes the visible text window over time.");
-string longTitle = "A long scrolling media title";
-float scrollCycleWidth = canvas.MeasureText(longTitle, 10) + canvas.MeasureText("   ", 10);
-var justPastTitle = NowPlayingCommand.VisibleText(longTitle, canvas, 60, 10, false, true,
-    TimeSpan.FromSeconds((canvas.MeasureText(longTitle, 10) + 1) / 24d));
-var nearScrollWrap = NowPlayingCommand.VisibleText(longTitle, canvas, 60, 10, false, true,
-    TimeSpan.FromSeconds((scrollCycleWidth - 1) / 24d));
-var atScrollWrap = NowPlayingCommand.VisibleText(longTitle, canvas, 60, 10, false, true,
-    TimeSpan.FromSeconds(scrollCycleWidth / 24d));
-Assert(!string.IsNullOrWhiteSpace(justPastTitle) && !string.IsNullOrWhiteSpace(nearScrollWrap) &&
-       atScrollWrap == NowPlayingCommand.VisibleText(longTitle, canvas, 60, 10, false, true, TimeSpan.Zero),
-    "A scrolling title immediately loops into its next copy without an empty cycle.");
-Assert(justPastTitle.TrimStart().StartsWith("A", StringComparison.Ordinal),
-    "The next copy starts as soon as the previous copy reaches its end.");
-var scrolled = NowPlayingCommand.VisibleText("🙂🙂🙂 a long scrolling title", canvas, 36, 10,
-    false, true, TimeSpan.FromSeconds(2));
-Assert(HasValidSurrogates(scrolled) && canvas.MeasureText(scrolled, 10) <= 36,
-    "Scrolled text stays inside its padded line and on Unicode text-element boundaries.");
-var combiningText = "e\u0301 long scrolling title";
-var combiningScroll = NowPlayingCommand.VisibleText(combiningText, canvas, 36, 10,
-    false, true, TimeSpan.FromSeconds(1));
-Assert(HasValidTextElementStarts(combiningScroll) && canvas.MeasureText(combiningScroll, 10) <= 36,
-    "Scrolled text does not split combining characters and remains within the line width.");
+           ["ArtworkAndText", "TextOnly", "ArtworkOnly", "FullBleed", "Compact"]),
+    "Layout is a dropdown with the supported modes.");
+Assert(nowPlaying.Descriptor.ButtonLayout?.Mode == ButtonLayoutMode.None, "No host placeholder layers.");
+var track = renderSnapshot with { Title = "🙂e\u0301 long scrolling title", Position = TimeSpan.FromSeconds(30),
+    Duration = TimeSpan.FromMinutes(2), Playback = MediaPlaybackState.Paused };
+Assert(track.SeekPosition(2) == TimeSpan.FromSeconds(40) && track.SeekPosition(-100) == TimeSpan.Zero &&
+    track.SeekPosition(100) == track.Duration, "Seek uses five-second steps within track bounds.");
+var animated = new NowPlayingCommand(() => track, () => Task.CompletedTask);
+var scrolling = new CommandContext { Host = null!, Target = ButtonTargets.TouchButton, ButtonKey = "scroll",
+    Parameters = ["true", "true", "true", "FullBleed", "true", "false", "true", "true", "true"] };
+var initial = new RecordingCanvas(90, 90);
+var later = new RecordingCanvas(90, 90);
+Assert(animated.RenderAnimatedFrame(scrolling, initial, new() { FrameNumber = 1 }).Drawn &&
+    !animated.RenderAnimatedFrame(scrolling, initial, new() { FrameNumber = 2, Elapsed = TimeSpan.FromSeconds(0.5) }).Drawn,
+    "The marquee holds its first frame without redrawing.");
+animated.RenderAnimatedFrame(scrolling, later, new() { FrameNumber = 3, Elapsed = TimeSpan.FromSeconds(1) });
+Assert(later.Text.First().X == initial.Text.First().X - 6 && later.Text.First().Text == track.Title &&
+    later.Text.Any(t => t.Text == "0:30 / 2:00") && later.PixelDraws == 1 && later.Progress == 22 && later.Pause,
+    "Pixel scrolling keeps Unicode intact and displays progress and pause.");
+track = track with { Duration = TimeSpan.Zero };
+var live = new RecordingCanvas(90, 90);
+animated.RenderImage(scrolling, live);
+Assert(live.Progress == 0 && live.Text.All(t => !t.Text.Contains(" / ")), "No timing for live streams.");
 await renderCommand.Execute(renderContext);
 Assert(toggled, "Pressing Now Playing invokes its play/pause action.");
 var pressedSnapshot = MediaSnapshot.FromProperties("app", "Before press", "Artist", null,
@@ -186,6 +181,24 @@ Assert(croppedCanvas.PixelDraws == 1 && croppedCanvas.ScaleX > 90f / 16 &&
        croppedCanvas.TranslateX < 0 && croppedCanvas.TranslateY == 0,
     "ArtworkOnly center-crops a landscape image to fill the square tile.");
 
+foreach (var layout in Enum.GetNames<NowPlayingLayout>())
+{
+    foreach (var snapshot in new[] { renderSnapshot, renderSnapshot with { ArtworkPixels = null }, MediaSnapshot.Empty })
+    {
+        var backgroundCanvas = new RecordingCanvas(90, 90);
+        var backgroundContext = new CommandContext
+        {
+            Parameters = ["true", "true", "true", layout],
+            Target = ButtonTargets.TouchButton,
+            Host = null!
+        };
+        new NowPlayingCommand(() => snapshot, () => Task.CompletedTask)
+            .RenderImage(backgroundContext, backgroundCanvas);
+        Assert(backgroundCanvas.ClearColor is { A: 0 },
+            $"{layout} preserves the host background, including missing artwork and no media.");
+    }
+}
+
 Console.WriteLine("Media Session smoke checks passed.");
 
 static Task<MediaPlaybackState> ReadPlayback(FakeSession session) => session.throws
@@ -210,17 +223,6 @@ static bool HasValidSurrogates(string value)
     return true;
 }
 
-static bool HasValidTextElementStarts(string value)
-{
-    foreach (int start in StringInfo.ParseCombiningCharacters(value))
-    {
-        var category = CharUnicodeInfo.GetUnicodeCategory(value, start);
-        if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)
-            return false;
-    }
-    return true;
-}
-
 sealed class FakeSession(string id, MediaPlaybackState playback = MediaPlaybackState.Unknown, bool throws = false)
 {
     public string Id { get; } = id;
@@ -239,8 +241,14 @@ sealed class RecordingCanvas(int width, int height) : IRenderCanvas
     public float ScaleY { get; private set; } = 1;
     public float TranslateX { get; private set; }
     public float TranslateY { get; private set; }
-    public void Clear(PluginColor color) { _cleared = true; }
-    public void FillRectangle(int x, int y, int width, int height, PluginColor color) { }
+    public PluginColor? ClearColor { get; private set; }
+    public void Clear(PluginColor color) { _cleared = true; ClearColor = color; }
+    public int Progress { get; private set; }
+    public bool Pause { get; private set; }
+    public void FillRectangle(int x, int y, int width, int height, PluginColor color)
+    {
+        if (height == 3 && color == PluginColor.White) Progress = width;
+    }
     public void DrawRectangle(int x, int y, int width, int height, int strokeWidth, PluginColor color) { }
     public void FillRoundedRectangle(int x, int y, int width, int height, int radius, PluginColor color) { }
     public void DrawRoundedRectangle(int x, int y, int width, int height, int radius, int strokeWidth, PluginColor color) { }
@@ -259,7 +267,7 @@ sealed class RecordingCanvas(int width, int height) : IRenderCanvas
         PluginColor outlineColor = default) => Text.Add((text, x, y, width, height, fontSize));
     public float MeasureText(string text, float fontSize, bool bold = false, bool italic = false) =>
         StringInfo.ParseCombiningCharacters(text).Length * fontSize;
-    public void DrawSymbol(string symbolId, int x, int y, int width, int height, PluginColor tint) { }
+    public void DrawSymbol(string symbolId, int x, int y, int width, int height, PluginColor tint) { Pause = symbolId == "pause"; }
     public void DrawSymbol(string symbolId, int x, int y, int width, int height, SymbolStyle style) { }
     public void DrawImage(byte[] imageBytes, int x, int y, int width, int height) { }
     public void DrawImage(byte[] imageBytes, int x, int y, int width, int height, byte opacity, PluginColor tint = default) { }

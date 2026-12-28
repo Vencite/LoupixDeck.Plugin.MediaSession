@@ -16,6 +16,12 @@ internal sealed record MediaSnapshot(
     int ArtworkHeight,
     bool HasActiveMedia)
 {
+    public TimeSpan Position { get; init; }
+    public TimeSpan Duration { get; init; }
+
+    public TimeSpan SeekPosition(int ticks) =>
+        TimeSpan.FromSeconds(Math.Clamp(Position.TotalSeconds + 5d * ticks, 0, Duration.TotalSeconds));
+
     public bool HasSameMetadata(MediaSnapshot other) =>
         SourceAppId == other.SourceAppId && Title == other.Title &&
         Artist == other.Artist && Album == other.Album && HasActiveMedia == other.HasActiveMedia;
