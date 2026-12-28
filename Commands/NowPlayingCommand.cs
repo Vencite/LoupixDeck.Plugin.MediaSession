@@ -24,7 +24,9 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         new("ShowTime", typeof(bool)) { DefaultValue = "false" },
         new("ShowPause", typeof(bool)) { DefaultValue = "false" },
         new("ScrollSpeed", typeof(int)) { DefaultValue = "24" },
-        new("TextSize", typeof(int)) { DefaultValue = "13" }
+        new("TextSize", typeof(int)) { DefaultValue = "13" },
+        new("ArtistSize", typeof(int)) { DefaultValue = "0" },
+        new("TimeSize", typeof(int)) { DefaultValue = "10" }
     ];
 
     public TimeSpan UpdateInterval => TimeSpan.FromMilliseconds(250);
@@ -36,7 +38,7 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         Group = "Media Session",
         Icon = "\U000F040C",
         Description = "Show the current system media session; press to play or pause.",
-        ParameterTemplate = "({ShowArtwork}, {ShowTitle}, {ShowArtist}, {Layout}, {ScrollTitle}, {ScrollArtist}, {ShowProgress}, {ShowTime}, {ShowPause}, {ScrollSpeed}, {TextSize})",
+        ParameterTemplate = "({ShowArtwork}, {ShowTitle}, {ShowArtist}, {Layout}, {ScrollTitle}, {ScrollArtist}, {ShowProgress}, {ShowTime}, {ShowPause}, {ScrollSpeed}, {TextSize}, {ArtistSize}, {TimeSize})",
         ButtonLayout = new() { Mode = ButtonLayoutMode.None },
         Parameters = Parameters
     };
@@ -78,21 +80,25 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         bool clock = timed && ReadBool(ctx, 7, false);
         bool paused = ReadBool(ctx, 8, false) && snapshot.Playback == MediaPlaybackState.Paused;
         int speed = Number(ctx, 9, 24, 5, 80);
-        int bottom = canvas.Height - (bar ? 4 : 0) - (clock ? 13 : 0);
+        int timeSize = Number(ctx, 12, 10, 8, 18);
+        int timeHeight = clock ? (int)Math.Ceiling(timeSize * 1.25) : 0;
+        int bottom = canvas.Height - (bar ? 4 : 0) - timeHeight;
         int height = cover ? canvas.Height : Math.Max(1, (int)(bottom * 0.46));
         int top = artwork && !cover ? height + 4 : 4;
         if (paused) top = Math.Max(top, 23);
         int lines = (title is null ? 0 : 1) + (artist is null ? 0 : 1);
         int available = Math.Max(1, (bottom - top - 3) / Math.Max(1, lines));
         int size = Math.Min(Number(ctx, 10, 13, 8, 20), Math.Max(1, available * 4 / 5));
-        int artistSize = Math.Min(size, Math.Max(8, size - 2));
+        int artistSize = Number(ctx, 11, 0, 0, 20);
+        artistSize = artistSize == 0 ? Math.Min(size, Math.Max(8, size - 2))
+            : Math.Min(Math.Max(8, artistSize), Math.Max(1, available * 4 / 5));
         int width = Math.Max(1, canvas.Width - 24);
         int titleOffset = Offset(title, ReadBool(ctx, 4, false), size, true);
         int artistOffset = Offset(artist, ReadBool(ctx, 5, false), artistSize, false);
         int progress = bar ? (int)Math.Clamp(canvas.Width * (snapshot.Position / snapshot.Duration), 0, canvas.Width) : -1;
         string? time = clock ? $"{Clock(snapshot.Position)} / {Clock(snapshot.Duration)}" : null;
         var frame = new RenderFrame(layout, canvas.Width, canvas.Height, artwork ? snapshot.ArtworkPixels : null,
-            title, artist, size, titleOffset, artistOffset, progress, time, paused);
+            title, artist, size, artistSize, timeSize, titleOffset, artistOffset, progress, time, paused);
         if (!force && IsUnchanged(ctx, frame)) return false;
 
         canvas.Clear(PluginColor.Transparent);
@@ -101,7 +107,7 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
             DrawArtwork(canvas, snapshot, 0, 0, canvas.Width, height, crop: cover);
             if (layout == NowPlayingLayout.FullBleed && lines > 0)
             {
-                top = Math.Max(top, bottom - size * 3);
+                top = Math.Max(top, bottom - Math.Max(size, artistSize) * 3);
                 canvas.FillRectangle(0, top, canvas.Width, canvas.Height - top, new PluginColor(0, 0, 0, 165));
             }
         }
@@ -110,8 +116,8 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         if (title is not null) DrawLine(title, titleOffset, size, true);
         if (artist is not null) DrawLine(artist, artistOffset, artistSize, false);
         if (time is not null)
-            canvas.DrawText(time, 0, bottom, canvas.Width, 13, PluginColor.White,
-                Math.Min(10, 10 * canvas.Width / Math.Max(1, canvas.MeasureText(time, 10))), outlined: true);
+            canvas.DrawText(time, 0, bottom, canvas.Width, timeHeight, PluginColor.White,
+                Math.Min(timeSize, timeSize * canvas.Width / Math.Max(1, canvas.MeasureText(time, timeSize))), outlined: true);
         if (bar)
         {
             canvas.FillRectangle(0, canvas.Height - 3, canvas.Width, 3, new PluginColor(80, 80, 80));
@@ -239,7 +245,7 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
     }
 
     private sealed record RenderFrame(NowPlayingLayout Layout, int CanvasWidth, int CanvasHeight,
-        uint[]? ArtworkPixels, string? Title, string? Artist, int Size, int TitleOffset, int ArtistOffset,
+        uint[]? ArtworkPixels, string? Title, string? Artist, int Size, int ArtistSize, int TimeSize, int TitleOffset, int ArtistOffset,
         int Progress, string? Time, bool Paused);
 
 }

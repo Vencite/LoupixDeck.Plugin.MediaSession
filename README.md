@@ -67,6 +67,10 @@ Now Playing has these parameters in this order:
 9. `ShowPause` - show a badge while paused.
 10. `ScrollSpeed` - 5 to 80 pixels per second, default 24.
 11. `TextSize` - title size from 8 to 20, default 13.
+12. `ArtistSize` - artist size from 8 to 20. The default 0 follows the title size.
+13. `TimeSize` - playback time size from 8 to 18, default 10.
+
+Text shrinks when needed to fit the available space. For Next and Previous, edit the native Text layer.
 
 Scrolling holds the first frame briefly before each loop. New Now Playing buttons start without extra host layers. Existing buttons retain their layers, which you can hide in the editor.
 

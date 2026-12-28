@@ -96,7 +96,7 @@ Assert(HasValidSurrogates(titleDraw), "Long Unicode titles are shortened on text
 var nowPlaying = new NowPlayingCommand(() => renderSnapshot, () => Task.CompletedTask);
 Assert(nowPlaying.Descriptor.CommandName == "MediaSession.NowPlaying" &&
        nowPlaying.Descriptor.Parameters.Select(parameter => parameter.Name).SequenceEqual(
-           ["ShowArtwork", "ShowTitle", "ShowArtist", "Layout", "ScrollTitle", "ScrollArtist", "ShowProgress", "ShowTime", "ShowPause", "ScrollSpeed", "TextSize"]),
+           ["ShowArtwork", "ShowTitle", "ShowArtist", "Layout", "ScrollTitle", "ScrollArtist", "ShowProgress", "ShowTime", "ShowPause", "ScrollSpeed", "TextSize", "ArtistSize", "TimeSize"]),
     "Now Playing keeps its command ID and declares stable parameter ordering.");
 Assert(nowPlaying.Descriptor.Parameters[3].ParameterType.IsEnum &&
        Enum.GetNames(nowPlaying.Descriptor.Parameters[3].ParameterType).SequenceEqual(
@@ -130,6 +130,10 @@ foreach (var layout in new[] { "ArtworkAndText", "FullBleed", "TextOnly" })
         small.Text[1].Y + small.Text[1].Height <= small.Text[2].Y,
         $"{layout} keeps large text clear of the pause badge and clock.");
 }
+var resized = new RecordingCanvas(180, 90);
+animated.RenderImage(new CommandContext { Host = null!, Target = ButtonTargets.TouchButton,
+    Parameters = ["false", "true", "true", "TextOnly", "false", "false", "false", "true", "false", "24", "12", "16", "14"] }, resized);
+Assert(resized.Text.Select(t => t.FontSize).SequenceEqual([12f, 16f, 14f]), "Independent title, artist and clock sizes.");
 track = track with { Duration = TimeSpan.Zero };
 var live = new RecordingCanvas(90, 90);
 animated.RenderImage(scrolling, live);
