@@ -78,8 +78,14 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         bool clock = timed && ReadBool(ctx, 7, false);
         bool paused = ReadBool(ctx, 8, false) && snapshot.Playback == MediaPlaybackState.Paused;
         int speed = Number(ctx, 9, 24, 5, 80);
-        int size = Number(ctx, 10, 13, 8, 20);
-        int artistSize = Math.Max(8, size - 2);
+        int bottom = canvas.Height - (bar ? 4 : 0) - (clock ? 13 : 0);
+        int height = cover ? canvas.Height : Math.Max(1, (int)(bottom * 0.46));
+        int top = artwork && !cover ? height + 4 : 4;
+        if (paused) top = Math.Max(top, 23);
+        int lines = (title is null ? 0 : 1) + (artist is null ? 0 : 1);
+        int available = Math.Max(1, (bottom - top - 3) / Math.Max(1, lines));
+        int size = Math.Min(Number(ctx, 10, 13, 8, 20), Math.Max(1, available * 4 / 5));
+        int artistSize = Math.Min(size, Math.Max(8, size - 2));
         int width = Math.Max(1, canvas.Width - 24);
         int titleOffset = Offset(title, ReadBool(ctx, 4, false), size, true);
         int artistOffset = Offset(artist, ReadBool(ctx, 5, false), artistSize, false);
@@ -90,21 +96,16 @@ internal sealed class NowPlayingCommand(Func<MediaSnapshot> getSnapshot, Func<Ta
         if (!force && IsUnchanged(ctx, frame)) return false;
 
         canvas.Clear(PluginColor.Transparent);
-        int bottom = canvas.Height - (bar ? 4 : 0) - (clock ? 13 : 0);
-        int top = 4;
         if (artwork)
         {
-            int height = cover ? canvas.Height : Math.Max(1, (int)(bottom * 0.46));
             DrawArtwork(canvas, snapshot, 0, 0, canvas.Width, height, crop: cover);
-            if (!cover) top += height;
-            else if (layout == NowPlayingLayout.FullBleed)
+            if (layout == NowPlayingLayout.FullBleed && lines > 0)
             {
-                top = Math.Max(0, bottom - size * 3);
+                top = Math.Max(top, bottom - size * 3);
                 canvas.FillRectangle(0, top, canvas.Width, canvas.Height - top, new PluginColor(0, 0, 0, 165));
             }
         }
 
-        int lines = (title is null ? 0 : 1) + (artist is null ? 0 : 1);
         int lineHeight = Math.Max(1, (bottom - top - 3) / Math.Max(1, lines));
         if (title is not null) DrawLine(title, titleOffset, size, true);
         if (artist is not null) DrawLine(artist, artistOffset, artistSize, false);

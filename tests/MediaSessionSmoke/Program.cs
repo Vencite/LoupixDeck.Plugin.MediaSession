@@ -113,6 +113,17 @@ animated.RenderAnimatedFrame(scrolling, later, new() { FrameNumber = 3, Elapsed 
 Assert(later.Text.First().X == initial.Text.First().X - 6 && later.Text.First().Text == track.Title &&
     later.Text.Any(t => t.Text == "0:30 / 2:00") && later.PixelDraws == 1 && later.Progress == 22 && later.Pause,
     "Pixel scrolling keeps Unicode intact and displays progress and pause.");
+track = track with { Artist = "Artist" };
+foreach (var layout in new[] { "ArtworkAndText", "FullBleed", "TextOnly" })
+{
+    var small = new RecordingCanvas(72, 72);
+    animated.RenderImage(new CommandContext { Host = null!, Target = ButtonTargets.TouchButton,
+        Parameters = ["true", "true", "true", layout, "false", "false", "true", "true", "true", "24", "20"] }, small);
+    Assert(small.Text.Count == 3 && small.Text[0].Y >= 23 &&
+        small.Text.Take(2).All(t => t.FontSize * 1.25 <= t.Height) &&
+        small.Text[1].Y + small.Text[1].Height <= small.Text[2].Y,
+        $"{layout} keeps large text clear of the pause badge and clock.");
+}
 track = track with { Duration = TimeSpan.Zero };
 var live = new RecordingCanvas(90, 90);
 animated.RenderImage(scrolling, live);
