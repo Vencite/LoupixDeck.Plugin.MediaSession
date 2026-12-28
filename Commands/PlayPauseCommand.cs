@@ -31,8 +31,11 @@ internal sealed class PlayPauseCommand(Func<MediaSnapshot> snapshotProvider, Fun
         if (int.TryParse(options.GetValueOrDefault("iconSize"), out int percent) && percent is >= 50 and <= 100)
             size = (size * percent + 50) / 100;
         var offset = ButtonOffset.Read(options, "icon");
-        canvas.DrawSymbol(snapshot.Playback == MediaPlaybackState.Playing ? "pause" : "play",
-            (canvas.Width - size) / 2 + offset.X, (canvas.Height - size) / 2 + offset.Y, size, size,
+        bool playing = snapshot.Playback == MediaPlaybackState.Playing;
+        // DrawSymbol stretches to its box. Use the tight bounds of the two MDI glyphs.
+        int width = (int)Math.Round(size * (playing ? 256d : 234d) / 298);
+        canvas.DrawSymbol(playing ? "pause" : "play",
+            (canvas.Width - width) / 2 + offset.X, (canvas.Height - size) / 2 + offset.Y, width, size,
             snapshot.HasActiveMedia ? PluginColor.White : new PluginColor(120, 120, 120));
         return true;
     }
