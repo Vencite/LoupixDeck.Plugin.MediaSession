@@ -20,7 +20,7 @@ The host provides LoupixDeck.PluginSdk.dll. Keep the package reference compile-o
 
 ## Local installation
 
-Run scripts/deploy-dev.sh from WSL. It builds the plugin and copies its output into the current Windows user's LoupixDeck plugin directory. Close LoupixDeck first so it releases the plugin files.
+Run scripts/deploy-dev.sh from WSL. It builds the plugin and copies its output into the current Windows user's LoupixDeck plugin directory. If LoupixDeck is running, the script quits it after a successful build and starts it again when the files are copied.
 
 ## Compatibility
 
