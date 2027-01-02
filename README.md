@@ -1,100 +1,106 @@
-# Media Session for LoupixDeck
+<p align="center">
+  <img src="icon.png" alt="Media Session logo" width="128">
+</p>
 
-Show the current Windows media session on a [LoupixDeck](https://github.com/RadiatorTwo/LoupixDeck) touch button. Press the button to play or pause.
+<h1 align="center">Media Session for LoupixDeck</h1>
 
-## Features
+<p align="center">
+  <a href="https://github.com/Vencite/LoupixDeck.Plugin.MediaSession/releases"><img src="https://img.shields.io/github/v/release/Vencite/LoupixDeck.Plugin.MediaSession?style=flat-square&label=version&color=2fb398" alt="Latest version"></a>
+  <a href="https://github.com/RadiatorTwo/LoupixDeck"><img src="https://img.shields.io/badge/LoupixDeck-1.72%2B-2a2a32?style=flat-square" alt="LoupixDeck 1.72 or later"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2a2a32?style=flat-square" alt="Windows 10 and 11">
+  <a href="https://github.com/Vencite/LoupixDeck.Plugin.MediaSession/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Vencite/LoupixDeck.Plugin.MediaSession/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2a2a32?style=flat-square" alt="MIT license"></a>
+</p>
 
-- Show artwork, title and artist from the selected Windows media session.
-- Choose between five layouts with optional playback time, progress and pause indicator.
-- Scroll long titles and artists in a continuous loop when enabled.
-- Change tracks or seek with a dial, with live time on the side strip.
-- Assign Next and Previous commands separately if wanted.
+See what is playing on Windows and control it from your [LoupixDeck](https://github.com/RadiatorTwo/LoupixDeck).
 
-## Screenshots
+The cover, title and time are on the keys. Press to play or pause, turn a dial to seek or change the track.
 
-Now Playing tile in the button editor:
+![A track is playing on the deck, then it is moved forward, skipped and paused](docs/images/now-playing.webp)
 
-![Now Playing tile showing artwork, title and artist in the LoupixDeck button editor](docs/images/now-playing-editor.png)
+It works with apps that share their media with Windows, such as Spotify, Chrome and Edge. There is no account to connect.
 
-LoupixDeck overview with the Now Playing tile active:
+**Jump to:** [Install](#install) · [Now Playing](#now-playing) · [Dials](#dials) · [Choose the app](#choose-the-app) · [Something doesn't work?](#something-doesnt-work)
 
-![LoupixDeck overview with an active Now Playing tile](docs/images/now-playing-overview.png)
+## Install
 
-TextOnly layout with scrolling title and artist:
+You need Windows 10 version 2004 or later, or Windows 11, and LoupixDeck 1.72.0 or later.
 
-![Now Playing tile in TextOnly layout with scrolling title and artist](docs/images/now-playing-text-only.png)
+1. In LoupixDeck, open the Plugins window and install **Media Session** from the store. You can also download the ZIP from [Releases](https://github.com/Vencite/LoupixDeck.Plugin.MediaSession/releases) and install it there.
+2. Turn the plugin on for your deck.
+3. Put **Now Playing** on a touch key and play something.
 
-ArtworkOnly layout:
+## What you get
 
-![Now Playing tile in ArtworkOnly layout with artwork filling the button](docs/images/now-playing-artwork-only.png)
+| Action | Where | What it does |
+| --- | --- | --- |
+| **Now Playing** | Touch key | Shows the media. Press to play or pause |
+| **Play / Pause** | Key | An icon that follows the playback. You can change its size |
+| **Next**, **Previous** | Key | Change the track |
+| **Seek** | Dial | Turn to move 5 seconds per step, press to play or pause |
+| **Tracks** | Dial | Turn to change the track, press to play or pause |
+| **Track dial** | Side strip | Progress, play state and time beside the dial |
 
-## Requirements
+## Now Playing
 
-- Windows 10 version 2004 or later, or Windows 11.
-- LoupixDeck 1.72.0 or later.
-- A media source that publishes a Windows Global System Media Transport Controls session.
+Choose one of five layouts:
 
-## Installation
+![The five layouts: ArtworkAndText, TextOnly, ArtworkOnly, FullBleed and Compact](docs/images/layouts.png)
 
-Download the Windows ZIP from [GitHub Releases](https://github.com/Vencite/LoupixDeck.Plugin.MediaSession/releases) and install it from the LoupixDeck Plugins window. Enable the plugin for your device, then assign Now Playing to a touch button.
+You can also scroll long titles, show the progress and time, and show a play icon while the media is paused.
 
-For local builds and dev deployment, see [DEVELOPMENT.md](DEVELOPMENT.md).
+<details>
+<summary><b>All options</b></summary>
 
-## Use
+| Option | Default | What it does |
+| --- | --- | --- |
+| `ShowArtwork` | on | Shows the cover when there is one |
+| `ShowTitle` | on | Shows the title |
+| `ShowArtist` | on | Shows the artist |
+| `Layout` | `ArtworkAndText` | One of the five layouts above |
+| `ScrollTitle` | off | Scrolls a long title instead of shortening it |
+| `ScrollArtist` | off | Scrolls a long artist name instead of shortening it |
+| `ShowProgress` | off | Shows a progress bar when the length is known |
+| `ShowTime` | off | Shows the elapsed and total time |
+| `ShowPause` | off | Shows a play icon while the media is paused |
+| `ScrollSpeed` | 24 | 5 to 80 pixels per second |
+| `TextSize` | 13 | Size of the title, 8 to 20 |
+| `ArtistSize` | 0 | Size of the artist, 8 to 20. 0 follows the title |
+| `TimeSize` | 10 | Size of the time, 8 to 18 |
+| `Position` | | Turn on **Advanced** to move the cover, title, artist and time separately, from -90 to 90 pixels |
 
-Add **Now Playing** to a touch button. Press it to toggle playback for the selected Windows media session. The optional **Next** and **Previous** commands skip tracks.
+Text gets smaller when it has to fit. **Play / Pause** can move its icon in the same way.
 
-Use **Play / Pause** for a separate button with a live icon. The **Icon size** slider scales it from 50% to 100% of its original size. Assign **Seek** to a dial to move five seconds per step or press the dial to play or pause. Seeking requires a Windows media source that allows position changes.
+</details>
 
-The **Tracks** dial preset changes the track when you turn the dial and plays or pauses when you press it. One quick spin changes one track. Both Seek and Tracks show progress and time on the side strip. If the source doesn't report the track length, the arc stays empty.
+## Dials
 
-To also get an icon that follows playback, open the dial settings, add **Track dial** as the strip tap command and set **Look** to **Strip tap button**. Its options set the color or take it from the artwork. Tapping the strip plays or pauses.
+**Seek** and **Tracks** show the progress and time on the side strip. One quick spin of **Tracks** changes one track.
 
-In plugin settings, **List sources** shows the Windows app IDs. Enter one in **Source app ID** and save to control only that app. Clear it to return to automatic selection. Sessions from different tabs can share an app ID.
+To get the colored dials from the animation:
 
-## Button customization
+1. Open the dial settings and add **Track dial** as the strip tap command.
+2. Set **Look** to **Strip tap button**.
+3. Pick a color, or turn on **Color from artwork** to take it from the cover.
 
-Now Playing has these parameters in this order:
+Now you can also tap the strip to play or pause.
 
-1. `ShowArtwork` - show artwork when available (default `true`). The `ArtworkOnly` layout center-crops artwork to fill the square button.
-2. `ShowTitle` - show the track title (default `true`).
-3. `ShowArtist` - show the artist (default `true`).
-4. `Layout` - select a mode from the dropdown:
-   - `ArtworkAndText` - artwork above the title and artist (default).
-   - `TextOnly` - title and artist without artwork.
-   - `ArtworkOnly` - artwork fills the whole button and is center-cropped to a square.
-   - `FullBleed` - cropped artwork with a shaded text area.
-   - `Compact` - title only, with room for progress.
-5. `ScrollTitle` - scroll a long title instead of shortening it (default `false`).
-6. `ScrollArtist` - scroll a long artist instead of shortening it (default `false`).
-7. `ShowProgress` - show a progress bar when duration is known.
-8. `ShowTime` - show elapsed and total time when available.
-9. `ShowPause` - show a play badge while paused.
-10. `ScrollSpeed` - 5 to 80 pixels per second, default 24.
-11. `TextSize` - title size from 8 to 20, default 13.
-12. `ArtistSize` - artist size from 8 to 20. The default 0 follows the title size.
-13. `TimeSize` - playback time size from 8 to 18, default 10.
+## Choose the app
 
-14. `Position` - enable **Advanced** to shift artwork, title, artist and time independently. Play / Pause offers the same option for its icon. Offsets range from -90 to 90 pixels. Positive X moves right and positive Y moves down. Content beyond the key is clipped.
+The plugin follows the app that is playing. To control only one app, open the plugin settings, press **List sources** and copy its ID to **Source app ID**. Clear the field to go back to automatic.
 
-Text shrinks when needed to fit the available space. For Next and Previous, edit the native Text layer.
+Tabs of the same browser can share one ID.
 
-Scrolling holds the first frame briefly before each loop. New Now Playing buttons start without extra host layers. Existing buttons retain their layers, which you can hide in the editor.
+## Something doesn't work?
 
-## Current limitations
-
-The plugin reads Windows media sessions. Spotify Desktop, Chrome, Edge and YouTube are examples of sources that may publish one; the plugin has no special Spotify, browser or YouTube integration. If an app or website does not expose its media through Windows Global System Media Transport Controls, the plugin cannot show or control it. Artwork is optional and appears only when the source publishes it.
-
-### Known Spotify artwork issue
-
-Spotify may publish the track title and artist without artwork, leaving the button with text only. We have confirmed this issue: the Windows media session returns no thumbnail, even when the track has an album cover. The plugin retries every 3 seconds while artwork is missing, but it cannot retrieve a cover that Spotify has not made available through Windows. There is currently no fix within this plugin.
-
-Workaround: skip to the previous or next track. In our testing, this made Spotify publish artwork again.
-
-## Development
-
-See [DEVELOPMENT.md](DEVELOPMENT.md) for building, smoke checks, local deployment and release packaging.
+- **The deck shows "No media".** The app or website doesn't share its media with Windows, so the plugin can't see it.
+- **Spotify shows no cover.** Sometimes Spotify doesn't give Windows the cover. The plugin tries again every 3 seconds. If it stays empty, skip to the next or previous track. That helped in our tests.
+- **The dial has no progress.** The app doesn't report the length of the track.
+- **Seek does nothing.** The app has to allow changing the position. Not every app does.
+- **Something covers the Now Playing key.** Keys made with an older version keep their old layers. Hide them in the button editor.
 
 ## License
 
-See [LICENSE](LICENSE).
+[MIT](LICENSE). To build the plugin yourself, see [DEVELOPMENT.md](DEVELOPMENT.md).
+
+The pictures are drawn with the plugin's own code. The tracks and covers are made up, and the keys in the animation have a dark gray background set in LoupixDeck.
